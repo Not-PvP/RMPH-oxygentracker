@@ -94,10 +94,11 @@ app.patch('/api/records', async (req, res, next) => {
   } catch (e) { next(e) }
 })
 
-app.delete('/api/records/:id', async (req, res, next) => {
+app.delete('/api/records', async (req, res, next) => {
   try {
-    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return bad(res, 'invalid id')
-    await pool.query('DELETE FROM records WHERE id = $1', [req.params.id])
+    const id = String(req.query.id || '')
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return bad(res, 'invalid id')
+    await pool.query('DELETE FROM records WHERE id = $1', [id])
     res.json({ ok: true })
   } catch (e) { next(e) }
 })

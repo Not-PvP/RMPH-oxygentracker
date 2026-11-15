@@ -20,7 +20,7 @@ export const api = {
   state: () => call('GET', '/api/state'),
   addRecords: (records) => call('POST', '/api/records', { records }),
   updateRecords: (ids, patch) => call('PATCH', '/api/records', { ids, patch }),
-  removeRecord: (id) => call('DELETE', `/api/records/${id}`),
+  removeRecord: (id) => call('DELETE', `/api/records?id=${id}`),
   putDaily: (body) => call('PUT', '/api/daily', body),
   putAbg: (body) => call('PUT', '/api/abg', body),
   putSettings: (body) => call('PUT', '/api/settings', body),
