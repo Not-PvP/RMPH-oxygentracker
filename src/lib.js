@@ -12,10 +12,10 @@ export const shortDate = (iso) => new Date(iso + 'T00:00').toLocaleDateString('e
 export const daysSince = (iso) => Math.round((new Date(todayISO() + 'T00:00') - new Date(iso + 'T00:00')) / 864e5)
 export const monthEnd = (month) => { const [y, m] = month.split('-').map(Number); return `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` }
 
-// Tank numbers are 4 to 7 digits. Several can be typed or pasted at once, separated by spaces, commas or new lines.
+// Tank numbers are 3 to 7 digits. Several can be typed or pasted at once, separated by spaces, commas or new lines.
 export function parseTanks(text) {
   const numbers = [], bad = []
-  for (const t of text.split(/[\s,;]+/).filter(Boolean)) (/^\d{4,7}$/.test(t) ? numbers : bad).push(t)
+  for (const t of text.split(/[\s,;]+/).filter(Boolean)) (/^\d{3,7}$/.test(t) ? numbers : bad).push(t)
   return { numbers, bad }
 }
 
