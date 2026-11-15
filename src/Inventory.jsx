@@ -17,29 +17,6 @@ function DateRange({ from, to, setFrom, setTo }) {
   )
 }
 
-function StartingBalances({ settings, saveSettings }) {
-  const [f, setF] = useState(null)
-  const cur = f ?? settings
-  const set = (k, v) => setF({ ...cur, [k]: v })
-  const num = (k) => (
-    <input type="number" min="0" value={cur[k] ?? 0} onChange={(e) => set(k, Math.max(0, parseInt(e.target.value, 10) || 0))} className={field + ' w-28'} />
-  )
-  const ok = cur.date && [cur.MO2, cur.Portable, cur.ABG].every(Number.isInteger)
-  return (
-    <details className="rounded-2xl bg-white p-4 shadow-sm">
-      <summary className="cursor-pointer font-semibold">Starting balances (first day: {niceDate(settings.date)})</summary>
-      <p className="mt-2 text-sm text-ink/60">The number of tanks already in the hospital at the start of the first day. Every day after it is carried over automatically.</p>
-      <div className="mt-3 flex flex-wrap items-end gap-4">
-        <label className="text-sm font-medium">First day<input type="date" value={cur.date} onChange={(e) => set('date', e.target.value)} className={field} /></label>
-        <label className="text-sm font-medium">MO2{num('MO2')}</label>
-        <label className="text-sm font-medium">Portable{num('Portable')}</label>
-        <label className="text-sm font-medium">ABG{num('ABG')}</label>
-        <button disabled={!f || !ok} onClick={() => { saveSettings(cur); setF(null) }} className="rounded-xl bg-brand px-5 py-2.5 font-bold text-white disabled:opacity-40">Save</button>
-      </div>
-    </details>
-  )
-}
-
 function TypeTable({ type, rows, setDaily }) {
   return (
     <section>
@@ -109,7 +86,7 @@ function TypeTable({ type, rows, setDaily }) {
   )
 }
 
-export function Daily({ data, setDaily, saveSettings }) {
+export function Daily({ data, setDaily }) {
   const [from, setFrom] = useState(todayISO().slice(0, 8) + '01')
   const [to, setTo] = useState(todayISO())
   const [filter, setFilter] = useState('All')
@@ -128,7 +105,6 @@ export function Daily({ data, setDaily, saveSettings }) {
           className="rounded-xl bg-brand px-5 py-2.5 font-bold text-white disabled:opacity-40">Download record (PDF)</button>
       </div>
       <p className="text-sm text-ink/60">Type the Return count each day. Delivery is counted from the tank numbers entered in Deliver; for tanks without numbers (such as Portable), type the delivery count here.</p>
-      <StartingBalances settings={data.settings} saveSettings={saveSettings} />
       {!valid ? <p className="rounded-2xl bg-white p-6 text-center text-ink/60">Choose a valid date range.</p>
         : types.map((t) => <TypeTable key={t} type={t} rows={inventory(data, t, from, to)} setDaily={setDaily} />)}
     </div>

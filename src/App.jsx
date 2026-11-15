@@ -73,7 +73,7 @@ function Deliver({ data, store, pending }) {
   const delivered = records.filter((r) => r.deliveredDate === date).reverse() // newest first
 
   const add = (input = text) => {
-    const { numbers, bad } = parseTanks(input)
+    const { numbers, bad } = parseTanks(input, type)
     const taken = new Set(pending.map((r) => r.tankNo)) // a tank that is still waiting cannot be delivered again
     const added = []
     let dup = 0
@@ -372,7 +372,7 @@ function Tracker({ onLogout }) {
           {tab === 'deliver' && <Deliver data={data} store={store} pending={pending} />}
           {tab === 'waiting' && <Waiting pending={pending} store={store} wards={wards} />}
           {tab === 'records' && <Records records={data.records} store={store} />}
-          {tab === 'daily' && <Daily data={data} setDaily={store.setDaily} saveSettings={store.saveSettings} />}
+          {tab === 'daily' && <Daily data={data} setDaily={store.setDaily} />}
           {tab === 'abg' && <Abg data={data} setAbg={store.setAbg} />}
           {tab === 'calendar' && <CalendarView data={data} />}
         </>

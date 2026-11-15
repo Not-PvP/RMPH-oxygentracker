@@ -65,7 +65,7 @@ app.post('/api/records', async (req, res, next) => {
     const list = req.body?.records
     if (!Array.isArray(list) || !list.length || list.length > 1000) return bad(res, 'records must be a list of 1 to 1000')
     for (const r of list) {
-      if (!/^[0-9a-f-]{36}$/i.test(r.id) || !/^\d{4,7}$/.test(r.tankNo) || !DATE.test(r.deliveredDate) || !TYPES.includes(r.tankType))
+      if (!/^[0-9a-f-]{36}$/i.test(r.id) || !DATE.test(r.deliveredDate) || !TYPES.includes(r.tankType) || !(r.tankType === 'Portable' ? /^\d{3,7}$/ : /^\d{4,7}$/).test(r.tankNo))
         return bad(res, 'invalid record')
     }
     await pool.query(
