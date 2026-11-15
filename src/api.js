@@ -11,7 +11,7 @@ async function call(method, url, body) {
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) { const e = new Error(data.error || 'Request failed'); e.status = res.status; throw e }
+  if (!res.ok) { const e = new Error(data.error || `Request failed (${method} ${url} → ${res.status})`); e.status = res.status; throw e }
   return data
 }
 
