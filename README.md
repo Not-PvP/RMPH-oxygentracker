@@ -21,6 +21,19 @@ For development use two terminals: `npm run dev:server` and `npm run dev`.
 
 Optional: `npm run seed:november` imports the November 2026 tanks and counts (only needed if you want that history in the app; it stops if there are already records).
 
+## Put it online (Vercel + Supabase, free)
+The app is split so the same `server/app.js` (all the `/api` routes) runs either as a normal server (`server/index.js`, used above) or as a Vercel serverless function (`api/[...path].js`). Vercel serves the built frontend itself; the function only handles `/api/*`.
+
+1. Create a free Postgres database on [Supabase](https://supabase.com). In its connection settings, copy the **pooled** connection string (labelled "Transaction pooler" / port 6543), not the direct one — serverless functions open/close connections constantly, and only the pooled one is built for that.
+2. Push this repo to GitHub, then import it on [Vercel](https://vercel.com) ("Add New Project" → pick the repo). It auto-detects `vercel.json` (build command `npm run build`, output `dist`).
+3. In the Vercel project's Environment Variables, set:
+   - `DATABASE_URL` — the Supabase pooled connection string
+   - `TOKEN_SECRET` — any long random text
+   - `APP_PASSWORD` — your real password (don't rely on the `cpu2023` fallback in the code)
+4. Deploy. First request after a cold start runs the migration automatically (idempotent, safe to happen more than once).
+
+**Trade-off vs. a normal server:** the 5-wrong-tries/15-minute login lockout in `server/auth.js` is tracked in memory. On Vercel that memory can reset between serverless invocations, so the lockout is best-effort there instead of guaranteed — fine for an internal tool, but worth knowing.
+
 ## Password
 Every visitor must enter the password before any data is sent. The password is checked on the server, 5 wrong tries lock that connection for 15 minutes, and the login is forgotten when the browser tab is closed.
 

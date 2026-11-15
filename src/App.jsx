@@ -204,13 +204,41 @@ function Waiting({ pending, store, wards }) {
   )
 }
 
+const PAGE_SIZE = 200
+
+function Pagination({ page, setPage, total, pageSize }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize))
+  if (pages <= 1) return null
+  // Show first, last, current ± 2, and collapse the rest into "…"
+  const nums = []
+  for (let i = 1; i <= pages; i++) {
+    if (i === 1 || i === pages || Math.abs(i - page) <= 2) nums.push(i)
+    else if (nums[nums.length - 1] !== '…') nums.push('…')
+  }
+  const btn = (active) => `min-w-9 rounded-lg px-2.5 py-1.5 text-sm font-semibold ${active ? 'bg-brand text-white' : 'bg-white text-ink hover:bg-mist'}`
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-1.5 p-3">
+      <button disabled={page <= 1} onClick={() => setPage(page - 1)} className={btn(false) + ' disabled:opacity-30'}>Prev</button>
+      {nums.map((n, i) => n === '…'
+        ? <span key={'e' + i} className="px-1 text-sm text-ink/40">…</span>
+        : <button key={n} onClick={() => setPage(n)} className={btn(n === page)}>{n}</button>)}
+      <button disabled={page >= pages} onClick={() => setPage(page + 1)} className={btn(false) + ' disabled:opacity-30'}>Next</button>
+    </div>
+  )
+}
+
 function Records({ records, store }) {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('all')
   const [type, setType] = useState('All')
+  const [page, setPage] = useState(1)
   const list = records
     .filter((r) => r.tankNo.includes(q.trim()) && (type === 'All' || r.tankType === type) && (status === 'all' || (status === 'pending') === !r.consumedDate))
     .sort((a, b) => b.deliveredDate.localeCompare(a.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+  const safePage = Math.min(page, pages)
+  const shown = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+  useEffect(() => { setPage(1) }, [q, status, type])
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-4">
@@ -226,9 +254,9 @@ function Records({ records, store }) {
           </select>
         </label>
       </div>
-      <p className="text-sm text-ink/60">{list.length} tanks</p>
+      <p className="text-sm text-ink/60">{list.length} tanks{pages > 1 ? ` · page ${safePage} of ${pages}` : ''}</p>
       <div className="space-y-2 sm:hidden">
-        {list.slice(0, 200).map((r) => (
+        {shown.map((r) => (
           <div key={r.id} className={`rounded-2xl p-3 shadow-sm ${r.consumedDate ? 'bg-white' : 'border-l-4 border-l-gold bg-gold/20'}`}>
             <div className="flex items-center justify-between gap-2"><span className="text-lg font-bold">{r.tankNo}</span><Status r={r} /></div>
             <p className="text-sm text-ink/70">{r.tankType} · delivered {niceDate(r.deliveredDate)}</p>
@@ -239,13 +267,14 @@ function Records({ records, store }) {
           </div>
         ))}
         {!list.length && <p className="rounded-2xl bg-white p-6 text-center text-ink/60">No records match.</p>}
+        <Pagination page={safePage} setPage={setPage} total={list.length} pageSize={PAGE_SIZE} />
       </div>
       <div className="hidden overflow-x-auto rounded-2xl bg-white shadow-sm sm:block">
         {!list.length ? <p className="p-6 text-center text-ink/60">No records match.</p> : (
           <table className="w-full text-left text-sm">
             <thead className="border-b border-ink/10 text-ink/60"><tr>{['Tank no.', 'Status', 'Type', 'Delivered', 'Consumed', 'Ward', 'Amount', 'Note', ''].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h}</th>)}</tr></thead>
             <tbody>
-              {list.slice(0, 200).map((r) => (
+              {shown.map((r) => (
                 <tr key={r.id} className={`border-b border-ink/5 ${r.consumedDate ? '' : 'border-l-4 border-l-gold bg-gold/20'}`}>
                   <td className="px-4 py-3 font-bold">{r.tankNo}</td>
                   <td className="px-4 py-3"><Status r={r} /></td>
@@ -263,7 +292,7 @@ function Records({ records, store }) {
             </tbody>
           </table>
         )}
-        {list.length > 200 && <p className="p-3 text-center text-sm text-ink/60">Showing the first 200 of {list.length}. Use the search or filters to narrow down.</p>}
+        <Pagination page={safePage} setPage={setPage} total={list.length} pageSize={PAGE_SIZE} />
       </div>
     </div>
   )
