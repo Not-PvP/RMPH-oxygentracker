@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { TYPES, abgRows, inventory, niceDate, shortDate, todayISO } from './lib'
+import { TYPES, abgRows, inventory, monthEnd, niceDate, shortDate, todayISO } from './lib'
 import { downloadAbgPdf, downloadInventoryPdf } from './pdf'
 import { NumCell, field } from './ui'
 
@@ -11,6 +11,7 @@ const sum = (rows, k) => rows.reduce((s, r) => s + (r[k] || 0), 0)
 function DateRange({ from, to, setFrom, setTo }) {
   return (
     <>
+      <label className="text-sm font-medium">Month<input type="month" value={from.slice(0, 7)} onChange={(e) => { if (e.target.value) { setFrom(e.target.value + '-01'); setTo(monthEnd(e.target.value)) } }} className={field} /></label>
       <label className="text-sm font-medium">From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={field} /></label>
       <label className="text-sm font-medium">To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={field} /></label>
     </>
@@ -156,4 +157,4 @@ export function Abg({ data, setAbg }) {
       {rows.some((r) => r.end < 0) && <p className="text-sm font-medium text-alert">A negative balance means more were consumed than were on hand. Check the numbers for that day or the day before.</p>}
     </div>
   )
-}
+}
