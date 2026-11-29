@@ -1,7 +1,6 @@
-const KEY = 'rmph-token'
-// sessionStorage: the password is asked again whenever the tab or browser is closed
+const KEY = 'cmc-token'
 export const getToken = () => { try { return sessionStorage.getItem(KEY) } catch { return null } }
-export const setToken = (t) => { try { t ? sessionStorage.setItem(KEY, t) : sessionStorage.removeItem(KEY) } catch { /* ignore */ } }
+export const setToken = (t) => { try { t ? sessionStorage.setItem(KEY, t) : sessionStorage.removeItem(KEY) } catch {} }
 
 async function call(method, url, body) {
   const token = getToken()
@@ -24,4 +23,4 @@ export const api = {
   putDaily: (body) => call('PUT', '/api/daily', body),
   putAbg: (body) => call('PUT', '/api/abg', body),
   putSettings: (body) => call('PUT', '/api/settings', body),
-}
+}

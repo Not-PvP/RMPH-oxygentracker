@@ -1,8 +1,6 @@
 import crypto from 'node:crypto'
 
-// Password the office types to open the app. Set APP_PASSWORD on the host to change it.
 const PASSWORD = process.env.APP_PASSWORD || 'cpu2023'
-// Signs login tokens. Set TOKEN_SECRET on the host so logins survive a server restart.
 const SECRET = process.env.TOKEN_SECRET || crypto.randomBytes(32).toString('hex')
 const TOKEN_HOURS = 12
 
@@ -30,7 +28,6 @@ export function requireAuth(req, res, next) {
   res.status(401).json({ error: 'Password required' })
 }
 
-// 5 wrong passwords per IP per 15 minutes
 const fails = new Map()
 export function loginLimiter(req, res, next) {
   const now = Date.now(), e = fails.get(req.ip)

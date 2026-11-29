@@ -3,11 +3,9 @@ import pg from 'pg'
 const url = process.env.DATABASE_URL
 if (!url) { console.error('DATABASE_URL is not set'); process.exit(1) }
 
-// Hosted Postgres (Neon, Supabase, Railway...) usually needs SSL; local does not.
 const local = /localhost|127\.0\.0\.1/.test(url)
 export const pool = new pg.Pool({ connectionString: url, ssl: local ? false : { rejectUnauthorized: false }, max: 5 })
 
-// Dates are stored as plain 'YYYY-MM-DD' text so time zones can never shift them.
 export async function migrate() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS records (
@@ -25,7 +23,6 @@ export async function migrate() {
     CREATE INDEX IF NOT EXISTS records_consumed_idx ON records (consumed_date);
     CREATE INDEX IF NOT EXISTS records_tank_idx ON records (tank_no);
 
-    -- Manual daily counts (return, replace, pull out; delivery for tanks without numbers)
     CREATE TABLE IF NOT EXISTS daily_log (
       date          text NOT NULL CHECK (date ~ '^\\d{4}-\\d{2}-\\d{2}$'),
       tank_type     text NOT NULL CHECK (tank_type IN ('MO2','Portable')),
@@ -36,7 +33,6 @@ export async function migrate() {
       PRIMARY KEY (date, tank_type)
     );
 
-    -- ABG: counts only, no tank numbers
     CREATE TABLE IF NOT EXISTS abg_log (
       date      text PRIMARY KEY CHECK (date ~ '^\\d{4}-\\d{2}-\\d{2}$'),
       delivered integer CHECK (delivered >= 0),

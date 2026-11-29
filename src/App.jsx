@@ -5,16 +5,13 @@ import { Abg, Daily } from './Inventory'
 import { PRICES, TYPES, WARD_CODES, daysSince, inventory, monthEnd, niceDate, onHand, parseTanks, peso, todayISO } from './lib'
 import { Stat, field } from './ui'
 
-// A record = one delivery of one tank. It stays "pending" (consumedDate empty) until it is used.
-// { id, tankNo, tankType, deliveredDate, consumedDate|null, ward|null, amount|null, note|null }
-
 function useStore(onAuthFail) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const busy = useRef(0)
 
   const load = useCallback(async () => {
-    if (busy.current) return // never overwrite a change that is still being saved
+    if (busy.current) return
     try { setData(await api.state()); setError('') }
     catch (e) { if (e.status === 401) onAuthFail(); else setError('Cannot reach the server. Check the internet connection.') }
   }, [onAuthFail])
@@ -27,7 +24,6 @@ function useStore(onAuthFail) {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible) }
   }, [load])
 
-  // Show the change straight away, save it in the background, reload the real data if saving fails
   const run = async (apply, request) => {
     setData((d) => apply(d)); busy.current++
     try { await request(); setError('') }
@@ -68,13 +64,13 @@ function Deliver({ data, store, pending }) {
   const [type, setType] = useState('MO2')
   const [text, setText] = useState('')
   const [msg, setMsg] = useState('')
-  const [fresh, setFresh] = useState(new Set()) // tanks added by the last Enter, highlighted so you can see them land
+  const [fresh, setFresh] = useState(new Set())
   const box = useRef(null)
-  const delivered = records.filter((r) => r.deliveredDate === date).reverse() // newest first
+  const delivered = records.filter((r) => r.deliveredDate === date).reverse()
 
   const add = (input = text) => {
     const { numbers, bad } = parseTanks(input, type)
-    const taken = new Set(pending.map((r) => r.tankNo)) // a tank that is still waiting cannot be delivered again
+    const taken = new Set(delivered.map((r) => r.tankNo))
     const added = []
     let dup = 0
     for (const n of numbers) {
@@ -83,7 +79,7 @@ function Deliver({ data, store, pending }) {
     }
     if (added.length) store.addRecords(added)
     setFresh(new Set(added.map((r) => r.id)))
-    setMsg([dup && `${dup} skipped (already delivered, not yet consumed)`, bad.length && `Not valid: ${bad.join(', ')}`].filter(Boolean).join('. '))
+    setMsg([dup && `${dup} skipped (already delivered on this date)`, bad.length && `Not valid: ${bad.join(', ')}`].filter(Boolean).join('. '))
     setText('')
     box.current?.focus()
   }
@@ -134,8 +130,11 @@ function Deliver({ data, store, pending }) {
 function Waiting({ pending, store, wards }) {
   const [sel, setSel] = useState(new Set())
   const [q, setQ] = useState('')
+  const [order, setOrder] = useState('newest')
   const [f, setF] = useState({ date: todayISO(), ward: '' })
-  const list = pending.filter((r) => r.tankNo.includes(q.trim())).sort((a, b) => a.deliveredDate.localeCompare(b.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
+  const list = pending
+    .filter((r) => r.tankNo.includes(q.trim()))
+    .sort((a, b) => (order === 'newest' ? b.deliveredDate.localeCompare(a.deliveredDate) : a.deliveredDate.localeCompare(b.deliveredDate)) || a.tankNo.localeCompare(b.tankNo))
   const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const allOn = list.length > 0 && list.every((r) => sel.has(r.id))
   const ward = f.ward.trim().toUpperCase()
@@ -163,6 +162,11 @@ function Waiting({ pending, store, wards }) {
       </section>
       <div className="flex flex-wrap items-end gap-4">
         <label className="text-sm font-medium">Find a tank<input value={q} onChange={(e) => setQ(e.target.value.replace(/\D/g, ''))} className={field} /></label>
+        <label className="text-sm font-medium">Sort by
+          <select value={order} onChange={(e) => setOrder(e.target.value)} className={field}>
+            <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+          </select>
+        </label>
         <button onClick={() => setSel(allOn ? new Set() : new Set(list.map((r) => r.id)))} className="rounded-xl border border-ink/20 bg-white px-4 py-2.5 font-semibold">
           {allOn ? 'Clear selection' : `Select all shown (${list.length})`}
         </button>
@@ -209,7 +213,6 @@ const PAGE_SIZE = 200
 function Pagination({ page, setPage, total, pageSize }) {
   const pages = Math.max(1, Math.ceil(total / pageSize))
   if (pages <= 1) return null
-  // Show first, last, current ± 2, and collapse the rest into "…"
   const nums = []
   for (let i = 1; i <= pages; i++) {
     if (i === 1 || i === pages || Math.abs(i - page) <= 2) nums.push(i)
@@ -357,7 +360,7 @@ function Tracker({ onLogout }) {
       <header className="mb-6 flex items-center gap-3">
         <img src="/logo.png" alt="Hospital logo" className="h-14 w-14" />
         <div className="flex-1">
-          <h1 className="text-xl font-extrabold leading-tight text-alert">RMPH Oxygen Tracker</h1>
+          <h1 className="text-xl font-extrabold leading-tight text-alert">CMC Oxygen Tracker</h1>
           <p className="text-sm text-ink/60">Roxas Memorial Provincial Hospital</p>
         </div>
         <button onClick={onLogout} className="rounded-xl border border-ink/20 bg-white px-3 py-2 text-sm font-semibold">Log out</button>
@@ -394,4 +397,4 @@ export default function App() {
   const [authed, setAuthed] = useState(() => !!getToken())
   const logout = useCallback(() => { setToken(null); setAuthed(false) }, [])
   return authed ? <Tracker onLogout={logout} /> : <Login onLogin={() => setAuthed(true)} />
-}
+}

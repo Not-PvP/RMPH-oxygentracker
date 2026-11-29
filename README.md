@@ -1,4 +1,4 @@
-# RMPH Oxygen Tracker
+# CMC Oxygen Tracker
 
 React website + Express API + Postgres database. One service serves both the site and the API.
 
@@ -18,8 +18,6 @@ For development use two terminals: `npm run dev:server` and `npm run dev`.
    - `TOKEN_SECRET`  any long random text (keeps people logged in across restarts)
    - `APP_PASSWORD`  optional. If not set the password is `cpu2023`. Setting it on the host keeps the password out of the code.
 5. A new deployment starts completely empty and is ready to use. Nothing is imported automatically.
-
-Optional: `npm run seed:november` imports the November 2026 tanks and counts (only needed if you want that history in the app; it stops if there are already records).
 
 ## Put it online (Vercel + Supabase, free)
 The app is split so the same `server/app.js` (all the `/api` routes) runs either as a normal server (`server/index.js`, used above) or as a Vercel serverless function (`api/[...path].js`). Vercel serves the built frontend itself; the function only handles `/api/*`.
@@ -42,5 +40,5 @@ Every visitor must enter the password before any data is sent. The password is c
 - MO2 delivery is counted from the tank numbers typed in Deliver. Days with no tank numbers use the delivery count typed in Daily (used for Portable).
 - Return, Replace and Pull Out are typed in Daily. Replace and Pull Out are for the record only, as on the paper sheet.
 - ABG is counts only: Beg Bal + Delivered − Consumed = End Bal, per day.
-- "Starting balances" in Daily sets the first day and the opening MO2, Portable and ABG counts (November: MO2 390, Portable 19, ABG 0).
+- "Starting balances" in Daily sets the first day and the opening MO2, Portable and ABG counts.
 - Dates are stored as plain text (YYYY-MM-DD), so time zones can never shift a date.

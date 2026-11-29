@@ -2,11 +2,11 @@
 
 @theme {
   --font-sans: "Public Sans", system-ui, sans-serif;
-  --color-brand: #1b6fd1;   /* logo blue: main actions */
-  --color-alert: #c8102e;   /* logo red: reserved for problems / returns out */
-  --color-aqua: #14b5c6;    /* logo teal: returns */
-  --color-gold: #d9b66b;    /* logo shell gold: small accents */
-  --color-mist: #eaf5fd;    /* logo globe tint: page background */
+  --color-brand: #1b6fd1;
+  --color-alert: #c8102e;
+  --color-aqua: #14b5c6;
+  --color-gold: #d9b66b;
+  --color-mist: #eaf5fd;
   --color-ink: #12304f;
 }
 

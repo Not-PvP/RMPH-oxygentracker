@@ -156,4 +156,4 @@ export function Abg({ data, setAbg }) {
       {rows.some((r) => r.end < 0) && <p className="text-sm font-medium text-alert">A negative balance means more were consumed than were on hand. Check the numbers for that day or the day before.</p>}
     </div>
   )
-}
+}

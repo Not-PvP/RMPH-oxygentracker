@@ -1,9 +1,7 @@
 export const TYPES = ['MO2', 'Portable']
 export const PRICES = { MO2: 1530, Portable: 504 }
-// Ward codes seen on the hospital's sheets. Staff can also type a new one.
 export const WARD_CODES = ['MW', 'VET', 'NICU', 'PVT', 'ICU', 'SW', 'PW', 'ER', 'OR', 'HDU', 'OBW', 'ORTHO', 'MPAY', 'FPAY', 'MSW', 'FSW', 'FHW', 'HW', 'OPD LANOT']
 
-// Local date (not UTC), so it is correct early in the morning in the Philippines
 export const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }
 export const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 export const peso = (n) => '₱' + n.toLocaleString()
@@ -12,8 +10,6 @@ export const shortDate = (iso) => new Date(iso + 'T00:00').toLocaleDateString('e
 export const daysSince = (iso) => Math.round((new Date(todayISO() + 'T00:00') - new Date(iso + 'T00:00')) / 864e5)
 export const monthEnd = (month) => { const [y, m] = month.split('-').map(Number); return `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` }
 
-// MO2 tank numbers are 4 to 7 digits, Portable tank numbers are 3 to 7 digits.
-// Several can be typed or pasted at once, separated by spaces, commas or new lines.
 export const tankNoOk = (no, type) => (type === 'Portable' ? /^\d{3,7}$/ : /^\d{4,7}$/).test(no)
 export function parseTanks(text, type) {
   const numbers = [], bad = []
@@ -21,9 +17,6 @@ export function parseTanks(text, type) {
   return { numbers, bad }
 }
 
-// One row per day from the starting date to `to`; only rows on or after `from` are returned.
-// Total = beginning + delivery. End balance = total - return (replace and pull out are for the record only, as on the paper sheet).
-// Delivery is counted from the typed tank numbers; for days with none typed, the hand-entered count is used.
 export function inventory({ records, daily, settings }, type, from, to) {
   const start = settings.date
   const fromTanks = new Map()
@@ -50,7 +43,6 @@ export function onHand(data, type) {
   return r.length ? r[0].end : data.settings[type] || 0
 }
 
-// ABG: counts only. Balance = previous balance + delivered - consumed.
 export function abgRows({ abg, settings }, from, to) {
   const byDate = new Map(abg.map((a) => [a.date, a]))
   let balance = settings.ABG || 0
@@ -63,4 +55,4 @@ export function abgRows({ abg, settings }, from, to) {
     balance = end
   }
   return rows
-}
+}
