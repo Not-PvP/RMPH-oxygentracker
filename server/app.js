@@ -1,136 +1,406 @@
-import express from 'express'
-import { pool, migrate } from './db.js'
-import { passwordOk, makeToken, requireAuth, loginLimiter, noteLogin } from './auth.js'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api, getToken, setToken } from './api'
+import Login from './Login'
+import { Abg, Daily } from './Inventory'
+import { PRICES, TYPES, WARD_CODES, daysSince, inventory, monthEnd, niceDate, onHand, parseTanks, peso, todayISO } from './lib'
+import { Stat, field } from './ui'
 
+function useStore(onAuthFail) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const busy = useRef(0)
 
-const app = express()
-app.set('trust proxy', 1)
-app.use(express.json({ limit: '1mb' }))
+  const load = useCallback(async () => {
+    if (busy.current) return
+    try { setData(await api.state()); setError('') }
+    catch (e) { if (e.status === 401) onAuthFail(); else setError('Cannot reach the server. Check the internet connection.') }
+  }, [onAuthFail])
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/
-const TYPES = ['MO2', 'Portable']
-const bad = (res, msg) => res.status(400).json({ error: msg })
-const count = (v) => (v === null || v === '' || v === undefined ? null : Number.isInteger(v) && v >= 0 ? v : NaN)
+  useEffect(() => {
+    load()
+    const t = setInterval(load, 60000)
+    const onVisible = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible) }
+  }, [load])
 
-const rowToRecord = (r) => ({
-  id: r.id, tankNo: r.tank_no, tankType: r.tank_type, deliveredDate: r.delivered_date,
-  consumedDate: r.consumed_date, ward: r.ward, amount: r.amount, note: r.note,
-})
+  const run = async (apply, request) => {
+    setData((d) => apply(d)); busy.current++
+    try { await request(); setError('') }
+    catch (e) {
+      if (e.status === 401) { onAuthFail(); return }
+      setError(`Could not save: ${e.message}. Showing the latest saved data.`)
+      busy.current--; await load(); busy.current++
+    } finally { busy.current-- }
+  }
 
-let migrated = null
-const ensureMigrated = () => (migrated ??= migrate())
-app.use(async (_req, res, next) => {
-  try { await ensureMigrated(); next() } catch (e) { console.error(e); res.status(500).json({ error: 'Server error' }) }
-})
+  const upsert = (list, match, patch) => (list.some(match) ? list.map((x) => (match(x) ? { ...x, ...patch } : x)) : [...list, patch])
+  return {
+    data, error, clearError: () => setError(''),
+    addRecords: (list) => run((d) => ({ ...d, records: [...d.records, ...list] }), () => api.addRecords(list)),
+    updateRecords: (groups) => run(
+      (d) => ({ ...d, records: d.records.map((r) => { const g = groups.find((x) => x.ids.includes(r.id)); return g ? { ...r, ...g.patch } : r }) }),
+      async () => { for (const g of groups) await api.updateRecords(g.ids, g.patch) }),
+    removeRecord: (id) => run((d) => ({ ...d, records: d.records.filter((r) => r.id !== id) }), () => api.removeRecord(id)),
+    setDaily: (date, tankType, field, value) => run(
+      (d) => ({ ...d, daily: upsert(d.daily, (x) => x.date === date && x.tankType === tankType, { date, tankType, [field]: value }) }),
+      () => api.putDaily({ date, tankType, field, value })),
+    setAbg: (date, field, value) => run(
+      (d) => ({ ...d, abg: upsert(d.abg, (x) => x.date === date, { date, [field]: value }) }),
+      () => api.putAbg({ date, field, value })),
+    saveSettings: (s) => run((d) => ({ ...d, settings: s }), () => api.putSettings(s)),
+  }
+}
 
-app.post('/api/login', loginLimiter, (req, res) => {
-  const ok = passwordOk(req.body?.password ?? '')
-  noteLogin(req.ip, ok)
-  if (!ok) return res.status(401).json({ error: 'Wrong password' })
-  res.json({ token: makeToken() })
-})
+function Status({ r }) {
+  return r.consumedDate
+    ? <span className="rounded-full bg-aqua/15 px-2.5 py-0.5 text-xs font-semibold text-teal-700">Consumed</span>
+    : <span className="rounded-full bg-gold px-2.5 py-0.5 text-xs font-bold text-ink">Details missing</span>
+}
 
-app.use('/api', requireAuth)
+function Deliver({ data, store, pending }) {
+  const { records } = data
+  const [date, setDate] = useState(todayISO())
+  const [type, setType] = useState('MO2')
+  const [text, setText] = useState('')
+  const [msg, setMsg] = useState('')
+  const [fresh, setFresh] = useState(new Set())
+  const box = useRef(null)
+  const delivered = records.filter((r) => r.deliveredDate === date).reverse()
 
-app.get('/api/state', async (_req, res, next) => {
-  try {
-    const [rec, daily, abg, set] = await Promise.all([
-      pool.query('SELECT * FROM records ORDER BY delivered_date, created_at'),
-      pool.query('SELECT * FROM daily_log'),
-      pool.query('SELECT * FROM abg_log'),
-      pool.query("SELECT value FROM settings WHERE key = 'start'"),
-    ])
-    const first = new Date().toISOString().slice(0, 8) + '01'
-    res.json({
-      records: rec.rows.map(rowToRecord),
-      daily: daily.rows.map((r) => ({ date: r.date, tankType: r.tank_type, delivered: r.delivered, returned: r.returned, replace: r.replace_count, pullOut: r.pull_out })),
-      abg: abg.rows.map((r) => ({ date: r.date, delivered: r.delivered, consumed: r.consumed })),
-      settings: set.rows[0]?.value ?? { date: first, MO2: 0, Portable: 0, ABG: 0 },
-    })
-  } catch (e) { next(e) }
-})
-
-app.post('/api/records', async (req, res, next) => {
-  try {
-    const list = req.body?.records
-    if (!Array.isArray(list) || !list.length || list.length > 1000) return bad(res, 'records must be a list of 1 to 1000')
-    for (const r of list) {
-      if (!/^[0-9a-f-]{36}$/i.test(r.id) || !DATE.test(r.deliveredDate) || !TYPES.includes(r.tankType) || !(r.tankType === 'Portable' ? /^\d{3,7}$/ : /^\d{4,7}$/).test(r.tankNo))
-        return bad(res, 'invalid record')
+  const add = (input = text) => {
+    const { numbers, bad } = parseTanks(input, type)
+    const taken = new Set(delivered.map((r) => r.tankNo))
+    const added = []
+    let dup = 0
+    for (const n of numbers) {
+      if (taken.has(n)) dup++
+      else { taken.add(n); added.push({ id: crypto.randomUUID(), tankNo: n, tankType: type, deliveredDate: date, consumedDate: null, ward: null, amount: null, note: null }) }
     }
-    await pool.query(
-      `INSERT INTO records (id, tank_no, tank_type, delivered_date)
-       SELECT DISTINCT ON (v.tank_no, v.delivered_date) v.id, v.tank_no, v.tank_type, v.delivered_date
-       FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) AS v(id, tank_no, tank_type, delivered_date)
-       WHERE NOT EXISTS (SELECT 1 FROM records r WHERE r.tank_no = v.tank_no AND r.delivered_date = v.delivered_date)
-       ON CONFLICT (id) DO NOTHING`,
-      [list.map((r) => r.id), list.map((r) => r.tankNo), list.map((r) => r.tankType), list.map((r) => r.deliveredDate)],
-    )
-    res.json({ ok: true })
-  } catch (e) { next(e) }
-})
+    if (added.length) store.addRecords(added)
+    setFresh(new Set(added.map((r) => r.id)))
+    setMsg([dup && `${dup} skipped (already delivered on this date)`, bad.length && `Not valid: ${bad.join(', ')}`].filter(Boolean).join('. '))
+    setText('')
+    box.current?.focus()
+  }
 
-app.patch('/api/records', async (req, res, next) => {
-  try {
-    const { ids, patch } = req.body ?? {}
-    if (!Array.isArray(ids) || !ids.length || !patch) return bad(res, 'ids and patch required')
-    const { consumedDate, ward, amount } = patch
-    if (consumedDate !== null && !DATE.test(consumedDate || '')) return bad(res, 'invalid date')
-    if (consumedDate && !String(ward || '').trim()) return bad(res, 'ward required')
-    if (amount !== null && !Number.isInteger(amount)) return bad(res, 'invalid amount')
-    await pool.query(
-      'UPDATE records SET consumed_date = $2, ward = $3, amount = $4 WHERE id = ANY($1::uuid[])',
-      [ids, consumedDate, consumedDate ? String(ward).trim().toUpperCase() : null, consumedDate ? amount : null],
-    )
-    res.json({ ok: true })
-  } catch (e) { next(e) }
-})
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="MO2 on hand" value={onHand(data, 'MO2')} tone="text-brand" />
+        <Stat label="Portable on hand" value={onHand(data, 'Portable')} tone="text-brand" />
+        <Stat label="Waiting for use" value={pending.length} />
+        <Stat label="Delivered on this date" value={delivered.length} />
+      </div>
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="text-sm font-medium">Delivery date
+            <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className={field} />
+          </label>
+          <label className="text-sm font-medium">Tank type
+            <select value={type} onChange={(e) => setType(e.target.value)} className={field}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select>
+          </label>
+          <label className="min-w-56 flex-1 text-sm font-medium">Tank number
+            <input ref={box} autoFocus inputMode="numeric" value={text} onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') add() }}
+              onPaste={(e) => { e.preventDefault(); add(text + ' ' + e.clipboardData.getData('text')) }}
+              className={field + ' w-full text-2xl font-bold tracking-wider'} />
+          </label>
+          <button onClick={() => add()} className="rounded-xl bg-brand px-6 py-3 font-bold text-white hover:bg-brand/90">Add</button>
+        </div>
+        {msg && <p className="mt-3 text-sm font-medium text-alert">{msg}</p>}
+      </section>
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <h2 className="text-lg font-bold">Delivered on {niceDate(date)} ({delivered.length})</h2>
+        {!delivered.length && <p className="mt-2 text-ink/60">Nothing yet.</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {delivered.map((r) => (
+            <span key={r.id} className={`inline-flex items-center gap-1 rounded-lg py-1 pl-3 pr-1 text-lg font-semibold ${fresh.has(r.id) ? 'bg-brand/15 ring-2 ring-brand' : r.consumedDate ? 'bg-aqua/15' : 'bg-gold/30'}`}>
+              {r.tankNo}
+              <button aria-label={`Remove ${r.tankNo}`} onClick={() => store.removeRecord(r.id)}
+                className="rounded px-1.5 text-ink/50 hover:bg-alert/10 hover:text-alert">×</button>
+            </span>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
+}
 
-app.delete('/api/records', async (req, res, next) => {
-  try {
-    const id = String(req.query.id || '')
-    if (!/^[0-9a-f-]{36}$/i.test(id)) return bad(res, 'invalid id')
-    await pool.query('DELETE FROM records WHERE id = $1', [id])
-    res.json({ ok: true })
-  } catch (e) { next(e) }
-})
+function Waiting({ pending, store, wards }) {
+  const [sel, setSel] = useState(new Set())
+  const [q, setQ] = useState('')
+  const [order, setOrder] = useState('newest')
+  const [type, setType] = useState('all')
+  const [f, setF] = useState({ date: todayISO(), ward: '' })
+  const list = pending
+    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'all' || r.tankType === type))
+    .sort((a, b) => (order === 'newest' ? b.deliveredDate.localeCompare(a.deliveredDate) : a.deliveredDate.localeCompare(b.deliveredDate)) || a.tankNo.localeCompare(b.tankNo))
+  const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const allOn = list.length > 0 && list.every((r) => sel.has(r.id))
+  const ward = f.ward.trim().toUpperCase()
+  const apply = () => {
+    if (!sel.size || !ward) return
+    const groups = TYPES.map((t) => ({
+      ids: pending.filter((r) => sel.has(r.id) && r.tankType === t).map((r) => r.id),
+      patch: { consumedDate: f.date, ward, amount: PRICES[t] },
+    })).filter((g) => g.ids.length)
+    store.updateRecords(groups)
+    setSel(new Set())
+  }
+  return (
+    <div className="space-y-4">
+      <section className="sticky top-0 z-10 rounded-2xl bg-white p-4 shadow-md">
+        <p className="text-sm font-bold sm:text-base">Mark selected tanks as consumed ({sel.size} selected)</p>
+        <div className="mt-2 grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+          <label className="text-sm font-medium">Date consumed<input type="date" value={f.date} onChange={(e) => e.target.value && setF({ ...f, date: e.target.value })} className={field} /></label>
+          <label className="text-sm font-medium">Ward
+            <input list="ward-list" value={f.ward} onChange={(e) => setF({ ...f, ward: e.target.value })} placeholder="Choose or type" className={field + ' w-full uppercase sm:w-44'} />
+            <datalist id="ward-list">{wards.map((w) => <option key={w} value={w} />)}</datalist>
+          </label>
+          <button onClick={apply} disabled={!sel.size || !ward} className="col-span-2 rounded-xl bg-brand px-5 py-3 font-bold text-white disabled:opacity-40">Mark as consumed</button>
+        </div>
+      </section>
+      <div className="flex flex-wrap items-end gap-4">
+        <label className="text-sm font-medium">Find a tank<input value={q} onChange={(e) => setQ(e.target.value.replace(/\D/g, ''))} className={field} /></label>
+        <label className="text-sm font-medium">Sort by
+          <select value={order} onChange={(e) => setOrder(e.target.value)} className={field}>
+            <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+          </select>
+        </label>
+        <label className="text-sm font-medium">Tank type
+          <select value={type} onChange={(e) => setType(e.target.value)} className={field}>
+            <option value="all">All tanks</option><option value="MO2">MO2</option><option value="Portable">Portable</option>
+          </select>
+        </label>
+        <button onClick={() => setSel(allOn ? new Set() : new Set(list.map((r) => r.id)))} className="rounded-xl border border-ink/20 bg-white px-4 py-2.5 font-semibold">
+          {allOn ? 'Clear selection' : `Select all shown (${list.length})`}
+        </button>
+      </div>
+      <div className="space-y-2 sm:hidden">
+        {list.slice(0, 300).map((r) => (
+          <label key={r.id} className="flex items-center gap-3 rounded-2xl border-l-4 border-l-gold bg-gold/20 p-3 shadow-sm">
+            <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} className="size-6 shrink-0" aria-label={`Select ${r.tankNo}`} />
+            <span className="min-w-0 flex-1">
+              <span className="block text-lg font-bold">{r.tankNo}</span>
+              <span className="block text-sm text-ink/70">{r.tankType} · delivered {niceDate(r.deliveredDate)} · {daysSince(r.deliveredDate)} days</span>
+              {r.note && <span className="block text-xs text-ink/60">{r.note}</span>}
+            </span>
+          </label>
+        ))}
+        {!list.length && <p className="rounded-2xl bg-white p-6 text-center text-ink/60">No tanks waiting.</p>}
+      </div>
+      <div className="hidden overflow-x-auto rounded-2xl bg-white shadow-sm sm:block">
+        {!list.length ? <p className="p-6 text-center text-ink/60">No tanks waiting. Delivered tanks appear here until they are consumed.</p> : (
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-ink/10 text-ink/60"><tr>{['', 'Tank no.', 'Type', 'Delivered', 'Days waiting', 'Note'].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h}</th>)}</tr></thead>
+            <tbody>
+              {list.slice(0, 300).map((r) => (
+                <tr key={r.id} onClick={() => toggle(r.id)} className="cursor-pointer border-b border-l-4 border-b-ink/5 border-l-gold bg-gold/20 hover:bg-gold/35">
+                  <td className="px-4 py-3"><input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} onClick={(e) => e.stopPropagation()} className="size-4" aria-label={`Select ${r.tankNo}`} /></td>
+                  <td className="px-4 py-3 font-bold">{r.tankNo}</td>
+                  <td className="px-4 py-3">{r.tankType}</td>
+                  <td className="px-4 py-3">{niceDate(r.deliveredDate)}</td>
+                  <td className="px-4 py-3">{daysSince(r.deliveredDate)}</td>
+                  <td className="max-w-72 px-4 py-3 text-xs text-ink/60">{r.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {list.length > 300 && <p className="p-3 text-center text-sm text-ink/60">Showing the first 300 of {list.length}. Use “Find a tank” to narrow down. “Select all shown” selects all {list.length}.</p>}
+      </div>
+    </div>
+  )
+}
 
-const DAILY_COL = { delivered: 'delivered', returned: 'returned', replace: 'replace_count', pullOut: 'pull_out' }
-app.put('/api/daily', async (req, res, next) => {
-  try {
-    const { date, tankType, field, value } = req.body ?? {}
-    const col = DAILY_COL[field], v = count(value)
-    if (!DATE.test(date || '') || !TYPES.includes(tankType) || !col || Number.isNaN(v)) return bad(res, 'invalid input')
-    await pool.query(
-      `INSERT INTO daily_log (date, tank_type, ${col}) VALUES ($1, $2, $3)
-       ON CONFLICT (date, tank_type) DO UPDATE SET ${col} = EXCLUDED.${col}`, [date, tankType, v])
-    res.json({ ok: true })
-  } catch (e) { next(e) }
-})
+const PAGE_SIZE = 200
 
-app.put('/api/abg', async (req, res, next) => {
-  try {
-    const { date, field, value } = req.body ?? {}
-    const v = count(value)
-    if (!DATE.test(date || '') || !['delivered', 'consumed'].includes(field) || Number.isNaN(v)) return bad(res, 'invalid input')
-    await pool.query(
-      `INSERT INTO abg_log (date, ${field}) VALUES ($1, $2)
-       ON CONFLICT (date) DO UPDATE SET ${field} = EXCLUDED.${field}`, [date, v])
-    res.json({ ok: true })
-  } catch (e) { next(e) }
-})
+function Pagination({ page, setPage, total, pageSize }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize))
+  if (pages <= 1) return null
+  const nums = []
+  for (let i = 1; i <= pages; i++) {
+    if (i === 1 || i === pages || Math.abs(i - page) <= 2) nums.push(i)
+    else if (nums[nums.length - 1] !== '…') nums.push('…')
+  }
+  const btn = (active) => `min-w-9 rounded-lg px-2.5 py-1.5 text-sm font-semibold ${active ? 'bg-brand text-white' : 'bg-white text-ink hover:bg-mist'}`
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-1.5 p-3">
+      <button disabled={page <= 1} onClick={() => setPage(page - 1)} className={btn(false) + ' disabled:opacity-30'}>Prev</button>
+      {nums.map((n, i) => n === '…'
+        ? <span key={'e' + i} className="px-1 text-sm text-ink/40">…</span>
+        : <button key={n} onClick={() => setPage(n)} className={btn(n === page)}>{n}</button>)}
+      <button disabled={page >= pages} onClick={() => setPage(page + 1)} className={btn(false) + ' disabled:opacity-30'}>Next</button>
+    </div>
+  )
+}
 
-app.put('/api/settings', async (req, res, next) => {
-  try {
-    const { date, MO2, Portable, ABG } = req.body ?? {}
-    if (!DATE.test(date || '') || ![MO2, Portable, ABG].every((n) => Number.isInteger(n))) return bad(res, 'invalid settings')
-    await pool.query(
-      `INSERT INTO settings (key, value) VALUES ('start', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-      [JSON.stringify({ date, MO2, Portable, ABG })])
-    res.json({ ok: true })
-  } catch (e) { next(e) }
-})
+function Records({ records, store }) {
+  const [q, setQ] = useState('')
+  const [status, setStatus] = useState('all')
+  const [type, setType] = useState('All')
+  const [page, setPage] = useState(1)
+  const list = records
+    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'All' || r.tankType === type) && (status === 'all' || (status === 'pending') === !r.consumedDate))
+    .sort((a, b) => b.deliveredDate.localeCompare(a.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+  const safePage = Math.min(page, pages)
+  const shown = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+  useEffect(() => { setPage(1) }, [q, status, type])
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-4">
+        <label className="text-sm font-medium">Find a tank<input value={q} onChange={(e) => setQ(e.target.value.replace(/\D/g, ''))} className={field} /></label>
+        <label className="text-sm font-medium">Tank type
+          <select value={type} onChange={(e) => setType(e.target.value)} className={field}>
+            <option value="All">All</option>{TYPES.map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-medium">Show
+          <select value={status} onChange={(e) => setStatus(e.target.value)} className={field}>
+            <option value="all">All tanks</option><option value="pending">Details missing only</option><option value="consumed">Consumed only</option>
+          </select>
+        </label>
+      </div>
+      <p className="text-sm text-ink/60">{list.length} tanks{pages > 1 ? ` · page ${safePage} of ${pages}` : ''}</p>
+      <div className="space-y-2 sm:hidden">
+        {shown.map((r) => (
+          <div key={r.id} className={`rounded-2xl p-3 shadow-sm ${r.consumedDate ? 'bg-white' : 'border-l-4 border-l-gold bg-gold/20'}`}>
+            <div className="flex items-center justify-between gap-2"><span className="text-lg font-bold">{r.tankNo}</span><Status r={r} /></div>
+            <p className="text-sm text-ink/70">{r.tankType} · delivered {niceDate(r.deliveredDate)}</p>
+            {r.consumedDate && <p className="text-sm text-ink/70">Consumed {niceDate(r.consumedDate)} · {r.ward}{r.amount ? ` · ${peso(r.amount)}` : ''}</p>}
+            {r.note && <p className="mt-1 text-xs text-ink/60">{r.note}</p>}
+            {r.consumedDate && <button className="mt-1 text-sm font-semibold text-brand underline"
+              onClick={() => store.updateRecords([{ ids: [r.id], patch: { consumedDate: null, ward: null, amount: null } }])}>Undo consumed</button>}
+          </div>
+        ))}
+        {!list.length && <p className="rounded-2xl bg-white p-6 text-center text-ink/60">No records match.</p>}
+        <Pagination page={safePage} setPage={setPage} total={list.length} pageSize={PAGE_SIZE} />
+      </div>
+      <div className="hidden overflow-x-auto rounded-2xl bg-white shadow-sm sm:block">
+        {!list.length ? <p className="p-6 text-center text-ink/60">No records match.</p> : (
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-ink/10 text-ink/60"><tr>{['Tank no.', 'Status', 'Type', 'Delivered', 'Consumed', 'Ward', 'Amount', 'Note', ''].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h}</th>)}</tr></thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id} className={`border-b border-ink/5 ${r.consumedDate ? '' : 'border-l-4 border-l-gold bg-gold/20'}`}>
+                  <td className="px-4 py-3 font-bold">{r.tankNo}</td>
+                  <td className="px-4 py-3"><Status r={r} /></td>
+                  <td className="px-4 py-3">{r.tankType}</td>
+                  <td className="px-4 py-3">{niceDate(r.deliveredDate)}</td>
+                  <td className="px-4 py-3">{r.consumedDate ? niceDate(r.consumedDate) : ''}</td>
+                  <td className="px-4 py-3">{r.ward}</td>
+                  <td className="px-4 py-3">{r.amount ? peso(r.amount) : ''}</td>
+                  <td className="max-w-64 px-4 py-3 text-xs text-ink/60">{r.note}</td>
+                  <td className="px-4 py-3">{r.consumedDate && (
+                    <button className="text-brand underline" onClick={() => store.updateRecords([{ ids: [r.id], patch: { consumedDate: null, ward: null, amount: null } }])}>Undo consumed</button>
+                  )}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <Pagination page={safePage} setPage={setPage} total={list.length} pageSize={PAGE_SIZE} />
+      </div>
+    </div>
+  )
+}
 
-app.use((err, _req, res, _next) => { console.error(err); res.status(500).json({ error: 'Server error' }) })
+function CalendarView({ data }) {
+  const [month, setMonth] = useState(todayISO().slice(0, 7))
+  const [y, m] = month.split('-').map(Number)
+  const offset = new Date(y, m - 1, 1).getDay()
+  const days = new Date(y, m, 0).getDate()
+  const perDay = useMemo(() => {
+    const out = {}
+    for (const t of TYPES) for (const r of inventory(data, t, `${month}-01`, monthEnd(month))) {
+      const o = (out[r.date] ||= { delivered: 0, returned: 0 }); o.delivered += r.delivered; o.returned += r.returned
+    }
+    return out
+  }, [data, month])
+  const dTotal = Object.values(perDay).reduce((s, o) => s + o.delivered, 0)
+  const rTotal = Object.values(perDay).reduce((s, o) => s + o.returned, 0)
+  return (
+    <div className="space-y-4">
+      <label className="block text-sm font-medium">Month<input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className={field} /></label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Stat label="Delivered this month (MO2 + Portable)" value={`${dTotal} tanks`} tone="text-brand" />
+        <Stat label="Returned this month (MO2 + Portable)" value={`${rTotal} tanks`} tone="text-teal-700" />
+      </div>
+      <div className="rounded-2xl bg-white p-3 shadow-sm">
+        <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-ink/60">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d}>{d}</div>)}</div>
+        <div className="mt-1 grid grid-cols-7 gap-1">
+          {Array.from({ length: offset }, (_, i) => <div key={'b' + i} />)}
+          {Array.from({ length: days }, (_, i) => {
+            const o = perDay[`${month}-${String(i + 1).padStart(2, '0')}`]
+            return (
+              <div key={i} className="min-h-16 rounded-lg bg-mist/60 p-1.5 text-xs">
+                <span className="font-semibold">{i + 1}</span>
+                {o?.delivered > 0 && <p className="font-semibold text-brand">+{o.delivered}</p>}
+                {o?.returned > 0 && <p className="font-semibold text-teal-700">−{o.returned}</p>}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
 
-export default app
+const TABS = [['deliver', 'Deliver'], ['waiting', 'Waiting'], ['records', 'Records'], ['daily', 'Daily'], ['abg', 'ABG'], ['calendar', 'Calendar']]
+
+function Tracker({ onLogout }) {
+  const store = useStore(onLogout)
+  const [tab, setTab] = useState('deliver')
+  const { data } = store
+  const pending = useMemo(() => (data ? data.records.filter((r) => !r.consumedDate) : []), [data])
+  const wards = useMemo(() => {
+    const seen = new Set(WARD_CODES)
+    if (data) for (const r of data.records) if (r.ward) seen.add(r.ward)
+    return [...seen]
+  }, [data])
+
+  return (
+    <div className="mx-auto min-h-screen max-w-5xl px-4 pb-28 pt-4">
+      <header className="mb-6 flex items-center gap-3">
+        <img src="/logo.png" alt="Hospital logo" className="h-14 w-14" />
+        <div className="flex-1">
+          <h1 className="text-xl font-extrabold leading-tight text-alert">CMC Oxygen Tracker</h1>
+          <p className="text-sm text-ink/60">Roxas Memorial Provincial Hospital</p>
+        </div>
+        <button onClick={onLogout} className="rounded-xl border border-ink/20 bg-white px-3 py-2 text-sm font-semibold">Log out</button>
+      </header>
+      {store.error && (
+        <p className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-alert/10 px-4 py-3 text-sm font-medium text-alert">
+          {store.error}<button onClick={store.clearError} className="font-bold">×</button>
+        </p>
+      )}
+      {!data ? <p className="p-6 text-center text-ink/60">Loading…</p> : (
+        <>
+          {tab === 'deliver' && <Deliver data={data} store={store} pending={pending} />}
+          {tab === 'waiting' && <Waiting pending={pending} store={store} wards={wards} />}
+          {tab === 'records' && <Records records={data.records} store={store} />}
+          {tab === 'daily' && <Daily data={data} setDaily={store.setDaily} />}
+          {tab === 'abg' && <Abg data={data} setAbg={store.setAbg} />}
+          {tab === 'calendar' && <CalendarView data={data} />}
+        </>
+      )}
+      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-ink/10 bg-white pb-[env(safe-area-inset-bottom)]">
+        <div className="mx-auto grid max-w-5xl grid-cols-6">
+          {TABS.map(([k, l]) => (
+            <button key={k} onClick={() => setTab(k)} className={`relative py-4 text-[13px] font-semibold sm:text-sm ${tab === k ? 'text-brand' : 'text-ink/60'}`}>
+              {l}{k === 'waiting' && pending.length > 0 && <span className="absolute right-0 top-1 rounded-full bg-gold px-1.5 text-[10px] font-bold leading-4 text-ink">{pending.length}</span>}
+            </button>
+          ))}
+        </div>
+      </nav>
+    </div>
+  )
+}
+
+export default function App() {
+  const [authed, setAuthed] = useState(() => !!getToken())
+  const logout = useCallback(() => { setToken(null); setAuthed(false) }, [])
+  return authed ? <Tracker onLogout={logout} /> : <Login onLogin={() => setAuthed(true)} />
+}
