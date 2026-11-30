@@ -28,11 +28,11 @@ export function inventory({ records, daily, settings }, type, from, to) {
   for (let date = start, i = 0; date <= to && i < 1500; date = addDays(date, 1), i++) {
     const m = manual.get(date) || {}
     const counted = fromTanks.get(date) || 0
-    const delivered = counted || m.delivered || 0
+    const delivered = counted + (m.delivered || 0)
     const total = balance + delivered
     const returned = m.returned || 0
     const end = total - returned
-    if (date >= from) rows.push({ date, begin: balance, delivered, counted: counted > 0, manualDelivered: m.delivered ?? null, replace: m.replace ?? null, total, returned, manualReturned: m.returned ?? null, pullOut: m.pullOut ?? null, end })
+    if (date >= from) rows.push({ date, begin: balance, delivered, counted, manualDelivered: m.delivered ?? null, replace: m.replace ?? null, total, returned, manualReturned: m.returned ?? null, pullOut: m.pullOut ?? null, end })
     balance = end
   }
   return rows
@@ -55,4 +55,4 @@ export function abgRows({ abg, settings }, from, to) {
     balance = end
   }
   return rows
-}
+}
