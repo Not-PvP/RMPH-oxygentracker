@@ -131,9 +131,10 @@ function Waiting({ pending, store, wards }) {
   const [sel, setSel] = useState(new Set())
   const [q, setQ] = useState('')
   const [order, setOrder] = useState('newest')
+  const [type, setType] = useState('all')
   const [f, setF] = useState({ date: todayISO(), ward: '' })
   const list = pending
-    .filter((r) => r.tankNo.includes(q.trim()))
+    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'all' || r.tankType === type))
     .sort((a, b) => (order === 'newest' ? b.deliveredDate.localeCompare(a.deliveredDate) : a.deliveredDate.localeCompare(b.deliveredDate)) || a.tankNo.localeCompare(b.tankNo))
   const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const allOn = list.length > 0 && list.every((r) => sel.has(r.id))
@@ -165,6 +166,11 @@ function Waiting({ pending, store, wards }) {
         <label className="text-sm font-medium">Sort by
           <select value={order} onChange={(e) => setOrder(e.target.value)} className={field}>
             <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+          </select>
+        </label>
+        <label className="text-sm font-medium">Tank type
+          <select value={type} onChange={(e) => setType(e.target.value)} className={field}>
+            <option value="all">All tanks</option><option value="MO2">MO2</option><option value="Portable">Portable</option>
           </select>
         </label>
         <button onClick={() => setSel(allOn ? new Set() : new Set(list.map((r) => r.id)))} className="rounded-xl border border-ink/20 bg-white px-4 py-2.5 font-semibold">
