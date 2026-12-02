@@ -113,14 +113,24 @@ function Deliver({ data, store, pending }) {
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <h2 className="text-lg font-bold">Delivered on {niceDate(date)} ({delivered.length})</h2>
         {!delivered.length && <p className="mt-2 text-ink/60">Nothing yet.</p>}
-        <div className="mt-3 flex flex-wrap gap-2">
-          {delivered.map((r) => (
-            <span key={r.id} className={`inline-flex items-center gap-1 rounded-lg py-1 pl-3 pr-1 text-lg font-semibold ${fresh.has(r.id) ? 'bg-brand/15 ring-2 ring-brand' : r.consumedDate ? 'bg-aqua/15' : 'bg-gold/30'}`}>
-              {r.tankNo}
-              <button aria-label={`Remove ${r.tankNo}`} onClick={() => store.removeRecord(r.id)}
-                className="rounded px-1.5 text-ink/50 hover:bg-alert/10 hover:text-alert">×</button>
-            </span>
-          ))}
+        <div className="mt-3 grid gap-5 sm:grid-cols-2">
+          {TYPES.map((t) => {
+            const list = delivered.filter((r) => r.tankType === t)
+            return (
+              <div key={t}>
+                <h3 className="font-semibold text-ink/70">{t} ({list.length})</h3>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {list.map((r) => (
+                    <span key={r.id} className={`inline-flex items-center gap-1 rounded-lg py-1 pl-3 pr-1 text-lg font-semibold ${fresh.has(r.id) ? 'bg-brand/15 ring-2 ring-brand' : r.consumedDate ? 'bg-aqua/15' : 'bg-gold/30'}`}>
+                      {r.tankNo}
+                      <button aria-label={`Remove ${r.tankNo}`} onClick={() => store.removeRecord(r.id)}
+                        className="rounded px-1.5 text-ink/50 hover:bg-alert/10 hover:text-alert">×</button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
         </div>
       </section>
     </div>
