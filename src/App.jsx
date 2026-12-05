@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api, getToken, setToken } from './api'
 import Login from './Login'
 import { Abg, Daily } from './Inventory'
-import { PRICES, TYPES, WARD_CODES, daysSince, inventory, monthEnd, niceDate, onHand, parseTanks, peso, todayISO, wardStyle } from './lib'
+import { PRICES, TYPES, WARD_CODES, daysSince, niceDate, onHand, parseTanks, peso, todayISO, wardStyle } from './lib'
 import { NoteCell, Stat, field } from './ui'
 
 // A record = one delivery of one tank. It stays "pending" (consumedDate empty) until it is used.
@@ -257,7 +257,7 @@ function Records({ records, store }) {
   const [page, setPage] = useState(1)
   const wardChips = [...WARD_CODES, ...new Set(records.map((r) => r.ward).filter((w) => w && !WARD_CODES.includes(w)))]
   const list = records
-    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'All' || r.tankType === type) && (status === 'all' || (status === 'pending') === !r.consumedDate) && (!ward || r.ward === ward))
+    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'All' || r.tankType === type) && (status === 'all' || (status === 'pending') === !r.consumedDate) && (ward ? r.ward === ward : status === 'pending' || !!r.ward))
     .sort((a, b) => b.deliveredDate.localeCompare(a.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
   const safePage = Math.min(page, pages)
@@ -326,48 +326,7 @@ function Records({ records, store }) {
   )
 }
 
-function CalendarView({ data }) {
-  const [month, setMonth] = useState(todayISO().slice(0, 7))
-  const [y, m] = month.split('-').map(Number)
-  const offset = new Date(y, m - 1, 1).getDay()
-  const days = new Date(y, m, 0).getDate()
-  const perDay = useMemo(() => {
-    const out = {}
-    for (const t of TYPES) for (const r of inventory(data, t, `${month}-01`, monthEnd(month))) {
-      const o = (out[r.date] ||= { delivered: 0, returned: 0 }); o.delivered += r.delivered; o.returned += r.returned
-    }
-    return out
-  }, [data, month])
-  const dTotal = Object.values(perDay).reduce((s, o) => s + o.delivered, 0)
-  const rTotal = Object.values(perDay).reduce((s, o) => s + o.returned, 0)
-  return (
-    <div className="space-y-4">
-      <label className="block text-sm font-medium">Month<input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className={field} /></label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Stat label="Delivered this month (MO2 + Portable)" value={`${dTotal} tanks`} tone="text-brand" />
-        <Stat label="Returned this month (MO2 + Portable)" value={`${rTotal} tanks`} tone="text-teal-700" />
-      </div>
-      <div className="rounded-2xl bg-white p-3 shadow-sm">
-        <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-ink/60">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d}>{d}</div>)}</div>
-        <div className="mt-1 grid grid-cols-7 gap-1">
-          {Array.from({ length: offset }, (_, i) => <div key={'b' + i} />)}
-          {Array.from({ length: days }, (_, i) => {
-            const o = perDay[`${month}-${String(i + 1).padStart(2, '0')}`]
-            return (
-              <div key={i} className="min-h-16 rounded-lg bg-mist/60 p-1.5 text-xs">
-                <span className="font-semibold">{i + 1}</span>
-                {o?.delivered > 0 && <p className="font-semibold text-brand">+{o.delivered}</p>}
-                {o?.returned > 0 && <p className="font-semibold text-teal-700">−{o.returned}</p>}
-              </div>
-            )
-          })}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-const TABS = [['deliver', 'Deliver'], ['waiting', 'Waiting'], ['records', 'Records'], ['daily', 'Daily'], ['abg', 'ABG'], ['calendar', 'Calendar']]
+const TABS = [['deliver', 'Deliver'], ['waiting', 'Waiting'], ['records', 'Records'], ['daily', 'Daily'], ['abg', 'ABG']]
 
 function Tracker({ onLogout }) {
   const store = useStore(onLogout)
@@ -410,11 +369,10 @@ function Tracker({ onLogout }) {
           {seen.has('records') && <div hidden={tab !== 'records'}><Records records={data.records} store={store} /></div>}
           {seen.has('daily') && <div hidden={tab !== 'daily'}><Daily data={data} setDaily={store.setDaily} /></div>}
           {seen.has('abg') && <div hidden={tab !== 'abg'}><Abg data={data} setAbg={store.setAbg} /></div>}
-          {seen.has('calendar') && <div hidden={tab !== 'calendar'}><CalendarView data={data} /></div>}
         </>
       )}
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-ink/10 bg-white pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto grid max-w-5xl grid-cols-6">
+        <div className="mx-auto grid max-w-5xl grid-cols-5">
           {TABS.map(([k, l]) => (
             <button key={k} onClick={() => go(k)} className={`relative py-4 text-[13px] font-semibold sm:text-sm ${tab === k ? 'text-brand' : 'text-ink/60'}`}>
               {l}{k === 'waiting' && pending.length > 0 && <span className="absolute right-0 top-1 rounded-full bg-gold px-1.5 text-[10px] font-bold leading-4 text-ink">{pending.length}</span>}
