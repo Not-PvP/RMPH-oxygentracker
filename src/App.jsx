@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, getToken, setToken } from './api'
 import Login from './Login'
 import { Abg, Daily } from './Inventory'
@@ -372,6 +372,14 @@ const TABS = [['deliver', 'Deliver'], ['waiting', 'Waiting'], ['records', 'Recor
 function Tracker({ onLogout }) {
   const store = useStore(onLogout)
   const [tab, setTab] = useState('deliver')
+  const [seen, setSeen] = useState(() => new Set(['deliver']))
+  const scrolls = useRef({})
+  const go = (k) => {
+    scrolls.current[tab] = window.scrollY
+    setSeen((s) => new Set(s).add(k))
+    setTab(k)
+  }
+  useLayoutEffect(() => { window.scrollTo(0, scrolls.current[tab] || 0) }, [tab])
   const { data } = store
   const pending = useMemo(() => (data ? data.records.filter((r) => !r.consumedDate) : []), [data])
   const wards = useMemo(() => {
@@ -385,8 +393,8 @@ function Tracker({ onLogout }) {
       <header className="mb-6 flex items-center gap-3">
         <img src="/logo.png" alt="Hospital logo" className="h-14 w-14" />
         <div className="flex-1">
-          <h1 className="text-xl font-extrabold leading-tight text-alert">RMPH Oxygen Tracker</h1>
-          <p className="text-sm text-ink/60">Roxas Memorial Provincial Hospital</p>
+          <h1 className="text-xl font-extrabold leading-tight text-alert">CMC Oxygen Tracker</h1>
+          <p className="text-sm text-ink/60">Capiz Medical Center</p>
         </div>
         <button onClick={onLogout} className="rounded-xl border border-ink/20 bg-white px-3 py-2 text-sm font-semibold">Log out</button>
       </header>
@@ -397,18 +405,18 @@ function Tracker({ onLogout }) {
       )}
       {!data ? <p className="p-6 text-center text-ink/60">Loading…</p> : (
         <>
-          {tab === 'deliver' && <Deliver data={data} store={store} pending={pending} />}
-          {tab === 'waiting' && <Waiting pending={pending} store={store} wards={wards} />}
-          {tab === 'records' && <Records records={data.records} store={store} />}
-          {tab === 'daily' && <Daily data={data} setDaily={store.setDaily} />}
-          {tab === 'abg' && <Abg data={data} setAbg={store.setAbg} />}
-          {tab === 'calendar' && <CalendarView data={data} />}
+          {seen.has('deliver') && <div hidden={tab !== 'deliver'}><Deliver data={data} store={store} pending={pending} /></div>}
+          {seen.has('waiting') && <div hidden={tab !== 'waiting'}><Waiting pending={pending} store={store} wards={wards} /></div>}
+          {seen.has('records') && <div hidden={tab !== 'records'}><Records records={data.records} store={store} /></div>}
+          {seen.has('daily') && <div hidden={tab !== 'daily'}><Daily data={data} setDaily={store.setDaily} /></div>}
+          {seen.has('abg') && <div hidden={tab !== 'abg'}><Abg data={data} setAbg={store.setAbg} /></div>}
+          {seen.has('calendar') && <div hidden={tab !== 'calendar'}><CalendarView data={data} /></div>}
         </>
       )}
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-ink/10 bg-white pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto grid max-w-5xl grid-cols-6">
           {TABS.map(([k, l]) => (
-            <button key={k} onClick={() => setTab(k)} className={`relative py-4 text-[13px] font-semibold sm:text-sm ${tab === k ? 'text-brand' : 'text-ink/60'}`}>
+            <button key={k} onClick={() => go(k)} className={`relative py-4 text-[13px] font-semibold sm:text-sm ${tab === k ? 'text-brand' : 'text-ink/60'}`}>
               {l}{k === 'waiting' && pending.length > 0 && <span className="absolute right-0 top-1 rounded-full bg-gold px-1.5 text-[10px] font-bold leading-4 text-ink">{pending.length}</span>}
             </button>
           ))}
