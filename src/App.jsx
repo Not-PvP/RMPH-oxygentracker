@@ -90,11 +90,12 @@ function Deliver({ data, store, pending }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <Stat label="MO2 on hand" value={onHand(data, 'MO2')} tone="text-brand" />
         <Stat label="Portable on hand" value={onHand(data, 'Portable')} tone="text-brand" />
         <Stat label="Waiting for use" value={pending.length} />
-        <Stat label="Delivered on this date" value={delivered.length} />
+        <Stat label="MO2 delivered on this date" value={delivered.filter((r) => r.tankType === 'MO2').length} />
+        <Stat label="Portable delivered on this date" value={delivered.filter((r) => r.tankType === 'Portable').length} />
       </div>
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-end gap-4">
@@ -116,15 +117,25 @@ function Deliver({ data, store, pending }) {
       </section>
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <h2 className="text-lg font-bold">Delivered on {niceDate(date)} ({delivered.length})</h2>
-        {!delivered.length && <p className="mt-2 text-ink/60">Nothing yet.</p>}
-        <div className="mt-3 flex flex-wrap gap-2">
-          {delivered.map((r) => (
-            <span key={r.id} className={`inline-flex items-center gap-1 rounded-lg py-1 pl-3 pr-1 text-lg font-semibold ${fresh.has(r.id) ? 'bg-brand/15 ring-2 ring-brand' : r.consumedDate ? 'bg-aqua/15' : 'bg-gold/30'}`}>
-              {r.tankNo}
-              <button aria-label={`Remove ${r.tankNo}`} onClick={() => store.removeRecord(r.id)}
-                className="rounded px-1.5 text-ink/50 hover:bg-alert/10 hover:text-alert">×</button>
-            </span>
-          ))}
+        <div className="mt-3 grid grid-cols-2 gap-4">
+        {TYPES.map((t) => {
+          const list = delivered.filter((r) => r.tankType === t)
+          return (
+            <div key={t} className="min-w-0 rounded-xl border border-ink/10 p-3">
+              <h3 className="text-sm font-bold text-ink/70">{t} ({list.length})</h3>
+              {!list.length && <p className="mt-1 text-ink/60">Nothing yet.</p>}
+              <div className="mt-1 flex flex-wrap gap-2">
+                {list.map((r) => (
+                  <span key={r.id} className={`inline-flex items-center gap-1 rounded-lg py-1 pl-3 pr-1 text-lg font-semibold ${fresh.has(r.id) ? 'bg-brand/15 ring-2 ring-brand' : r.consumedDate ? 'bg-aqua/15' : 'bg-gold/30'}`}>
+                    {r.tankNo}
+                    <button aria-label={`Remove ${r.tankNo}`} onClick={() => store.removeRecord(r.id)}
+                      className="rounded px-1.5 text-ink/50 hover:bg-alert/10 hover:text-alert">×</button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )
+        })}
         </div>
       </section>
     </div>
@@ -242,14 +253,16 @@ function Records({ records, store }) {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('all')
   const [type, setType] = useState('All')
+  const [ward, setWard] = useState('')
   const [page, setPage] = useState(1)
+  const wardChips = [...WARD_CODES, ...new Set(records.map((r) => r.ward).filter((w) => w && !WARD_CODES.includes(w)))]
   const list = records
-    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'All' || r.tankType === type) && (status === 'all' || (status === 'pending') === !r.consumedDate))
+    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'All' || r.tankType === type) && (status === 'all' || (status === 'pending') === !r.consumedDate) && (!ward || r.ward === ward))
     .sort((a, b) => b.deliveredDate.localeCompare(a.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
   const safePage = Math.min(page, pages)
   const shown = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
-  useEffect(() => { setPage(1) }, [q, status, type])
+  useEffect(() => { setPage(1) }, [q, status, type, ward])
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-4">
@@ -264,6 +277,10 @@ function Records({ records, store }) {
             <option value="all">All tanks</option><option value="pending">Details missing only</option><option value="consumed">Consumed only</option>
           </select>
         </label>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" onClick={() => setWard('')} className={`rounded-full bg-white px-2.5 py-0.5 text-xs font-bold ${ward ? 'ring-1 ring-black/15' : 'ring-2 ring-ink'}`}>All wards</button>
+        {wardChips.map((w) => <WardTag key={w} ward={w} ring={ward === w} onClick={() => setWard(ward === w ? '' : w)} />)}
       </div>
       <p className="text-sm text-ink/60">{list.length} tanks{pages > 1 ? ` · page ${safePage} of ${pages}` : ''}</p>
       <div className="space-y-2 sm:hidden">
