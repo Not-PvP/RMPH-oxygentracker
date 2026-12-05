@@ -58,9 +58,9 @@ export async function downloadInventoryPdf(data, from, to, filter) {
     const rows = inventory(data, type, from, to)
     autoTable(doc, {
       ...tableStyle, startY,
-      head: [[sameMonth ? 'Day' : 'Date', 'Beg Bal', 'Delivery', 'Replace', 'Pull Out', 'Total', 'Return', 'End Bal']],
-      body: rows.map((r) => [sameMonth ? Number(r.date.slice(8)) : shortDate(r.date), r.begin, blank0(r.delivered), r.replace ?? '', r.pullOut ?? '', r.total, blank0(r.returned), r.end]),
-      foot: [['TOTAL', '', sum(rows, 'delivered'), blank0(sum(rows, 'replace')), blank0(sum(rows, 'pullOut')), '', sum(rows, 'returned'), '']],
+      head: [[sameMonth ? 'Day' : 'Date', 'Beg Bal', 'Delivery', 'Replace', 'Total', 'Return', 'Pull Out', 'End Bal']],
+      body: rows.map((r) => [sameMonth ? Number(r.date.slice(8)) : shortDate(r.date), r.begin, blank0(r.delivered), r.replace ?? '', r.total, blank0(r.returned), r.pullOut ?? '', r.end]),
+      foot: [['TOTAL', '', sum(rows, 'delivered'), blank0(sum(rows, 'replace')), '', sum(rows, 'returned'), blank0(sum(rows, 'pullOut')), '']],
       columnStyles: { 0: { fontStyle: 'bold' }, 7: { fontStyle: 'bold' } },
     })
   })

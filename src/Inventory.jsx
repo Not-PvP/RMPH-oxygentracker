@@ -49,7 +49,7 @@ function TypeTable({ type, rows, setDaily }) {
       <div className="hidden overflow-x-auto rounded-2xl bg-white shadow-sm sm:block">
         <table className="w-full text-center text-sm">
           <thead className="bg-yellow-200 text-ink">
-            <tr>{['Date', 'Beg bal', 'Delivery', 'Replace', 'Pull out', 'Total', 'Return', 'End bal'].map((h) => <th key={h} className={th}>{h}</th>)}</tr>
+            <tr>{['Date', 'Beg bal', 'Delivery', 'Replace', 'Total', 'Return', 'Pull out', 'End bal'].map((h) => <th key={h} className={th}>{h}</th>)}</tr>
           </thead>
           <tbody>
             {rows.map((r) => {
@@ -60,9 +60,9 @@ function TypeTable({ type, rows, setDaily }) {
                   <td className="px-3 py-2">{r.begin}</td>
                   <td className="px-3 py-2 font-bold text-brand">{r.delivered}</td>
                   <td className="px-3 py-2"><NumCell value={r.replace} onSave={(v) => save('replace', v)} label={`${type} replace ${r.date}`} /></td>
-                  <td className="px-3 py-2"><NumCell value={r.pullOut} onSave={(v) => save('pullOut', v)} label={`${type} pull out ${r.date}`} /></td>
                   <td className="px-3 py-2">{r.total}</td>
                   <td className="px-3 py-2"><NumCell value={r.manualReturned} onSave={(v) => save('returned', v)} label={`${type} return ${r.date}`} /></td>
+                  <td className="px-3 py-2"><NumCell value={r.pullOut} onSave={(v) => save('pullOut', v)} label={`${type} pull out ${r.date}`} /></td>
                   <td className={`px-3 py-2 text-base font-extrabold ${r.end < 0 ? 'text-alert' : ''}`}>{r.end}</td>
                 </tr>
               )
@@ -71,8 +71,8 @@ function TypeTable({ type, rows, setDaily }) {
           <tfoot>
             <tr className="bg-yellow-200 font-bold">
               <td className="px-3 py-3 text-left">Total</td><td />
-              <td className="px-3 py-3">{sum(rows, 'delivered')}</td><td className="px-3 py-3">{sum(rows, 'replace')}</td><td className="px-3 py-3">{sum(rows, 'pullOut')}</td><td />
-              <td className="px-3 py-3">{sum(rows, 'returned')}</td><td />
+              <td className="px-3 py-3">{sum(rows, 'delivered')}</td><td className="px-3 py-3">{sum(rows, 'replace')}</td><td />
+              <td className="px-3 py-3">{sum(rows, 'returned')}</td><td className="px-3 py-3">{sum(rows, 'pullOut')}</td><td />
             </tr>
           </tfoot>
         </table>
