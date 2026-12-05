@@ -251,13 +251,13 @@ function Pagination({ page, setPage, total, pageSize }) {
 
 function Records({ records, store }) {
   const [q, setQ] = useState('')
-  const [status, setStatus] = useState('all')
+  const [status, setStatus] = useState('consumed')
   const [type, setType] = useState('All')
   const [ward, setWard] = useState('')
   const [page, setPage] = useState(1)
   const wardChips = [...WARD_CODES, ...new Set(records.map((r) => r.ward).filter((w) => w && !WARD_CODES.includes(w)))]
   const list = records
-    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'All' || r.tankType === type) && (status === 'all' || (status === 'pending') === !r.consumedDate) && (ward ? r.ward === ward : status === 'pending' || !!r.ward))
+    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'All' || r.tankType === type) && (status === 'all' || (status === 'pending') === !r.consumedDate) && (!ward || r.ward === ward))
     .sort((a, b) => b.deliveredDate.localeCompare(a.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
   const safePage = Math.min(page, pages)
