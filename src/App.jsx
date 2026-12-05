@@ -2,8 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, getToken, setToken } from './api'
 import Login from './Login'
 import { Abg, Daily } from './Inventory'
-import { PRICES, TYPES, WARD_CODES, daysSince, inventory, monthEnd, niceDate, onHand, parseTanks, peso, todayISO } from './lib'
-import { Stat, field } from './ui'
+import { PRICES, TYPES, WARD_CODES, daysSince, inventory, monthEnd, niceDate, onHand, parseTanks, peso, todayISO, wardStyle } from './lib'
+import { NoteCell, Stat, field } from './ui'
+
+// A record = one delivery of one tank. It stays "pending" (consumedDate empty) until it is used.
+// { id, tankNo, tankType, deliveredDate, consumedDate|null, ward|null, amount|null, note|null }
 
 function useStore(onAuthFail) {
   const [data, setData] = useState(null)
@@ -11,7 +14,7 @@ function useStore(onAuthFail) {
   const busy = useRef(0)
 
   const load = useCallback(async () => {
-    if (busy.current) return
+    if (busy.current) return // never overwrite a change that is still being saved
     try { setData(await api.state()); setError('') }
     catch (e) { if (e.status === 401) onAuthFail(); else setError('Cannot reach the server. Check the internet connection.') }
   }, [onAuthFail])
@@ -24,6 +27,7 @@ function useStore(onAuthFail) {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible) }
   }, [load])
 
+  // Show the change straight away, save it in the background, reload the real data if saving fails
   const run = async (apply, request) => {
     setData((d) => apply(d)); busy.current++
     try { await request(); setError('') }
@@ -64,13 +68,13 @@ function Deliver({ data, store, pending }) {
   const [type, setType] = useState('MO2')
   const [text, setText] = useState('')
   const [msg, setMsg] = useState('')
-  const [fresh, setFresh] = useState(new Set())
+  const [fresh, setFresh] = useState(new Set()) // tanks added by the last Enter, highlighted so you can see them land
   const box = useRef(null)
-  const delivered = records.filter((r) => r.deliveredDate === date).reverse()
+  const delivered = records.filter((r) => r.deliveredDate === date).reverse() // newest first
 
   const add = (input = text) => {
     const { numbers, bad } = parseTanks(input, type)
-    const taken = new Set(delivered.map((r) => r.tankNo))
+    const taken = new Set(pending.map((r) => r.tankNo)) // a tank that is still waiting cannot be delivered again
     const added = []
     let dup = 0
     for (const n of numbers) {
@@ -79,7 +83,7 @@ function Deliver({ data, store, pending }) {
     }
     if (added.length) store.addRecords(added)
     setFresh(new Set(added.map((r) => r.id)))
-    setMsg([dup && `${dup} skipped (already delivered on this date)`, bad.length && `Not valid: ${bad.join(', ')}`].filter(Boolean).join('. '))
+    setMsg([dup && `${dup} skipped (already delivered, not yet consumed)`, bad.length && `Not valid: ${bad.join(', ')}`].filter(Boolean).join('. '))
     setText('')
     box.current?.focus()
   }
@@ -113,39 +117,31 @@ function Deliver({ data, store, pending }) {
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <h2 className="text-lg font-bold">Delivered on {niceDate(date)} ({delivered.length})</h2>
         {!delivered.length && <p className="mt-2 text-ink/60">Nothing yet.</p>}
-        <div className="mt-3 grid gap-5 sm:grid-cols-2">
-          {TYPES.map((t) => {
-            const list = delivered.filter((r) => r.tankType === t)
-            return (
-              <div key={t}>
-                <h3 className="font-semibold text-ink/70">{t} ({list.length})</h3>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {list.map((r) => (
-                    <span key={r.id} className={`inline-flex items-center gap-1 rounded-lg py-1 pl-3 pr-1 text-lg font-semibold ${fresh.has(r.id) ? 'bg-brand/15 ring-2 ring-brand' : r.consumedDate ? 'bg-aqua/15' : 'bg-gold/30'}`}>
-                      {r.tankNo}
-                      <button aria-label={`Remove ${r.tankNo}`} onClick={() => store.removeRecord(r.id)}
-                        className="rounded px-1.5 text-ink/50 hover:bg-alert/10 hover:text-alert">×</button>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )
-          })}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {delivered.map((r) => (
+            <span key={r.id} className={`inline-flex items-center gap-1 rounded-lg py-1 pl-3 pr-1 text-lg font-semibold ${fresh.has(r.id) ? 'bg-brand/15 ring-2 ring-brand' : r.consumedDate ? 'bg-aqua/15' : 'bg-gold/30'}`}>
+              {r.tankNo}
+              <button aria-label={`Remove ${r.tankNo}`} onClick={() => store.removeRecord(r.id)}
+                className="rounded px-1.5 text-ink/50 hover:bg-alert/10 hover:text-alert">×</button>
+            </span>
+          ))}
         </div>
       </section>
     </div>
   )
 }
 
+function WardTag({ ward, ring, onClick }) {
+  const cls = `rounded-full px-2.5 py-0.5 text-xs font-bold ${ring ? 'ring-2 ring-ink' : ''}`
+  if (onClick) return <button type="button" onClick={onClick} style={wardStyle(ward)} className={cls}>{ward}</button>
+  return <span style={wardStyle(ward)} className={cls}>{ward}</span>
+}
+
 function Waiting({ pending, store, wards }) {
   const [sel, setSel] = useState(new Set())
   const [q, setQ] = useState('')
-  const [order, setOrder] = useState('newest')
-  const [type, setType] = useState('all')
   const [f, setF] = useState({ date: todayISO(), ward: '' })
-  const list = pending
-    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'all' || r.tankType === type))
-    .sort((a, b) => (order === 'newest' ? b.deliveredDate.localeCompare(a.deliveredDate) : a.deliveredDate.localeCompare(b.deliveredDate)) || a.tankNo.localeCompare(b.tankNo))
+  const list = pending.filter((r) => r.tankNo.includes(q.trim())).sort((a, b) => a.deliveredDate.localeCompare(b.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
   const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const allOn = list.length > 0 && list.every((r) => sel.has(r.id))
   const ward = f.ward.trim().toUpperCase()
@@ -170,33 +166,28 @@ function Waiting({ pending, store, wards }) {
           </label>
           <button onClick={apply} disabled={!sel.size || !ward} className="col-span-2 rounded-xl bg-brand px-5 py-3 font-bold text-white disabled:opacity-40">Mark as consumed</button>
         </div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {WARD_CODES.map((w) => <WardTag key={w} ward={w} ring={ward === w} onClick={() => setF({ ...f, ward: w })} />)}
+        </div>
       </section>
       <div className="flex flex-wrap items-end gap-4">
         <label className="text-sm font-medium">Find a tank<input value={q} onChange={(e) => setQ(e.target.value.replace(/\D/g, ''))} className={field} /></label>
-        <label className="text-sm font-medium">Sort by
-          <select value={order} onChange={(e) => setOrder(e.target.value)} className={field}>
-            <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
-          </select>
-        </label>
-        <label className="text-sm font-medium">Tank type
-          <select value={type} onChange={(e) => setType(e.target.value)} className={field}>
-            <option value="all">All tanks</option><option value="MO2">MO2</option><option value="Portable">Portable</option>
-          </select>
-        </label>
         <button onClick={() => setSel(allOn ? new Set() : new Set(list.map((r) => r.id)))} className="rounded-xl border border-ink/20 bg-white px-4 py-2.5 font-semibold">
           {allOn ? 'Clear selection' : `Select all shown (${list.length})`}
         </button>
       </div>
       <div className="space-y-2 sm:hidden">
         {list.slice(0, 300).map((r) => (
-          <label key={r.id} className="flex items-center gap-3 rounded-2xl border-l-4 border-l-gold bg-gold/20 p-3 shadow-sm">
-            <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} className="size-6 shrink-0" aria-label={`Select ${r.tankNo}`} />
-            <span className="min-w-0 flex-1">
-              <span className="block text-lg font-bold">{r.tankNo}</span>
-              <span className="block text-sm text-ink/70">{r.tankType} · delivered {niceDate(r.deliveredDate)} · {daysSince(r.deliveredDate)} days</span>
-              {r.note && <span className="block text-xs text-ink/60">{r.note}</span>}
-            </span>
-          </label>
+          <div key={r.id} className="rounded-2xl border-l-4 border-l-gold bg-gold/20 p-3 shadow-sm">
+            <label className="flex items-center gap-3">
+              <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} className="size-6 shrink-0" aria-label={`Select ${r.tankNo}`} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-lg font-bold">{r.tankNo}</span>
+                <span className="block text-sm text-ink/70">{r.tankType} · delivered {niceDate(r.deliveredDate)} · {daysSince(r.deliveredDate)} days</span>
+              </span>
+            </label>
+            <div className="mt-2"><NoteCell value={r.note} label={`Note for ${r.tankNo}`} onSave={(v) => store.updateRecords([{ ids: [r.id], patch: { note: v } }])} /></div>
+          </div>
         ))}
         {!list.length && <p className="rounded-2xl bg-white p-6 text-center text-ink/60">No tanks waiting.</p>}
       </div>
@@ -212,7 +203,7 @@ function Waiting({ pending, store, wards }) {
                   <td className="px-4 py-3">{r.tankType}</td>
                   <td className="px-4 py-3">{niceDate(r.deliveredDate)}</td>
                   <td className="px-4 py-3">{daysSince(r.deliveredDate)}</td>
-                  <td className="max-w-72 px-4 py-3 text-xs text-ink/60">{r.note}</td>
+                  <td className="min-w-56 px-4 py-2"><NoteCell value={r.note} label={`Note for ${r.tankNo}`} onSave={(v) => store.updateRecords([{ ids: [r.id], patch: { note: v } }])} /></td>
                 </tr>
               ))}
             </tbody>
@@ -229,6 +220,7 @@ const PAGE_SIZE = 200
 function Pagination({ page, setPage, total, pageSize }) {
   const pages = Math.max(1, Math.ceil(total / pageSize))
   if (pages <= 1) return null
+  // Show first, last, current ± 2, and collapse the rest into "…"
   const nums = []
   for (let i = 1; i <= pages; i++) {
     if (i === 1 || i === pages || Math.abs(i - page) <= 2) nums.push(i)
@@ -279,7 +271,7 @@ function Records({ records, store }) {
           <div key={r.id} className={`rounded-2xl p-3 shadow-sm ${r.consumedDate ? 'bg-white' : 'border-l-4 border-l-gold bg-gold/20'}`}>
             <div className="flex items-center justify-between gap-2"><span className="text-lg font-bold">{r.tankNo}</span><Status r={r} /></div>
             <p className="text-sm text-ink/70">{r.tankType} · delivered {niceDate(r.deliveredDate)}</p>
-            {r.consumedDate && <p className="text-sm text-ink/70">Consumed {niceDate(r.consumedDate)} · {r.ward}{r.amount ? ` · ${peso(r.amount)}` : ''}</p>}
+            {r.consumedDate && <p className="text-sm text-ink/70">Consumed {niceDate(r.consumedDate)} · <WardTag ward={r.ward} />{r.amount ? ` · ${peso(r.amount)}` : ''}</p>}
             {r.note && <p className="mt-1 text-xs text-ink/60">{r.note}</p>}
             {r.consumedDate && <button className="mt-1 text-sm font-semibold text-brand underline"
               onClick={() => store.updateRecords([{ ids: [r.id], patch: { consumedDate: null, ward: null, amount: null } }])}>Undo consumed</button>}
@@ -300,7 +292,7 @@ function Records({ records, store }) {
                   <td className="px-4 py-3">{r.tankType}</td>
                   <td className="px-4 py-3">{niceDate(r.deliveredDate)}</td>
                   <td className="px-4 py-3">{r.consumedDate ? niceDate(r.consumedDate) : ''}</td>
-                  <td className="px-4 py-3">{r.ward}</td>
+                  <td className="px-4 py-3">{r.ward && <WardTag ward={r.ward} />}</td>
                   <td className="px-4 py-3">{r.amount ? peso(r.amount) : ''}</td>
                   <td className="max-w-64 px-4 py-3 text-xs text-ink/60">{r.note}</td>
                   <td className="px-4 py-3">{r.consumedDate && (
@@ -376,7 +368,7 @@ function Tracker({ onLogout }) {
       <header className="mb-6 flex items-center gap-3">
         <img src="/logo.png" alt="Hospital logo" className="h-14 w-14" />
         <div className="flex-1">
-          <h1 className="text-xl font-extrabold leading-tight text-alert">CMC Oxygen Tracker</h1>
+          <h1 className="text-xl font-extrabold leading-tight text-alert">RMPH Oxygen Tracker</h1>
           <p className="text-sm text-ink/60">Roxas Memorial Provincial Hospital</p>
         </div>
         <button onClick={onLogout} className="rounded-xl border border-ink/20 bg-white px-3 py-2 text-sm font-semibold">Log out</button>

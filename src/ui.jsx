@@ -9,6 +9,7 @@ export function Stat({ label, value, tone = 'text-ink' }) {
   )
 }
 
+// Number typed straight into a table cell; saves when you leave the cell or press Enter. Empty clears it.
 export function NumCell({ value, onSave, label, full = false }) {
   return (
     <input type="number" min="0" inputMode="numeric" aria-label={label} defaultValue={value ?? ''} key={String(value)}
@@ -19,5 +20,15 @@ export function NumCell({ value, onSave, label, full = false }) {
       }}
       onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur() }}
       className={`${full ? 'w-full py-2' : 'w-16 py-1 sm:w-20'} rounded-lg border border-ink/20 bg-white px-2 text-center font-semibold`} />
+  )
+}
+
+export function NoteCell({ value, onSave, label }) {
+  return (
+    <input type="text" maxLength={200} aria-label={label} placeholder="Add note" defaultValue={value ?? ''} key={String(value)}
+      onClick={(e) => e.stopPropagation()}
+      onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== (value ?? null)) onSave(v) }}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur() }}
+      className="w-full rounded-lg border border-ink/20 bg-white px-2 py-1 text-sm" />
   )
 }

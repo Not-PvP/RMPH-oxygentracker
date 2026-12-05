@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { TYPES, abgRows, inventory, monthEnd, niceDate, shortDate, todayISO } from './lib'
+import { TYPES, abgRows, inventory, niceDate, shortDate, todayISO } from './lib'
 import { downloadAbgPdf, downloadInventoryPdf } from './pdf'
 import { NumCell, field } from './ui'
 
@@ -11,7 +11,6 @@ const sum = (rows, k) => rows.reduce((s, r) => s + (r[k] || 0), 0)
 function DateRange({ from, to, setFrom, setTo }) {
   return (
     <>
-      <label className="text-sm font-medium">Month<input type="month" value={from.slice(0, 7)} onChange={(e) => { if (e.target.value) { setFrom(e.target.value + '-01'); setTo(monthEnd(e.target.value)) } }} className={field} /></label>
       <label className="text-sm font-medium">From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={field} /></label>
       <label className="text-sm font-medium">To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={field} /></label>
     </>
@@ -32,10 +31,9 @@ function TypeTable({ type, rows, setDaily }) {
                 <p className="text-sm text-ink/60">Beg {r.begin} · Total {r.total}</p>
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
-                <label className="text-xs font-medium text-ink/60">Delivery
-                  {r.counted > 0 && <p className="py-1 text-base font-bold text-brand">{r.counted} <span className="text-xs font-medium text-ink/50">from tank list{' + typed:'}</span></p>}
-                  <NumCell full value={r.manualDelivered} onSave={(v) => save('delivered', v)} label={`${type} delivery ${r.date}`} />
-                </label>
+                <div className="text-xs font-medium text-ink/60">Delivery
+                  <p className="py-2 text-base font-bold text-brand">{r.delivered}</p>
+                </div>
                 <label className="text-xs font-medium text-ink/60">Return<NumCell full value={r.manualReturned} onSave={(v) => save('returned', v)} label={`${type} return ${r.date}`} /></label>
                 <label className="text-xs font-medium text-ink/60">Replace<NumCell full value={r.replace} onSave={(v) => save('replace', v)} label={`${type} replace ${r.date}`} /></label>
                 <label className="text-xs font-medium text-ink/60">Pull out<NumCell full value={r.pullOut} onSave={(v) => save('pullOut', v)} label={`${type} pull out ${r.date}`} /></label>
@@ -45,13 +43,13 @@ function TypeTable({ type, rows, setDaily }) {
           )
         })}
         <div className="rounded-2xl bg-yellow-200 p-3 text-sm font-bold">
-          Total: delivery {sum(rows, 'delivered')} · return {sum(rows, 'returned')} · replace {sum(rows, 'replace')} · pull out {sum(rows, 'pullOut')}
+          Total: delivery {sum(rows, 'delivered')} · replace {sum(rows, 'replace')} · pull out {sum(rows, 'pullOut')} · return {sum(rows, 'returned')}
         </div>
       </div>
       <div className="hidden overflow-x-auto rounded-2xl bg-white shadow-sm sm:block">
         <table className="w-full text-center text-sm">
           <thead className="bg-yellow-200 text-ink">
-            <tr>{['Date', 'Beg bal', 'Delivery', 'Replace', 'Total', 'Return', 'Pull out', 'End bal'].map((h) => <th key={h} className={th}>{h}</th>)}</tr>
+            <tr>{['Date', 'Beg bal', 'Delivery', 'Replace', 'Pull out', 'Total', 'Return', 'End bal'].map((h) => <th key={h} className={th}>{h}</th>)}</tr>
           </thead>
           <tbody>
             {rows.map((r) => {
@@ -60,14 +58,11 @@ function TypeTable({ type, rows, setDaily }) {
                 <tr key={r.date} className="border-b border-ink/5">
                   <td className="px-3 py-2 text-left font-semibold">{niceDate(r.date)}</td>
                   <td className="px-3 py-2">{r.begin}</td>
-                  <td className="px-3 py-2">
-                    {r.counted > 0 && <span title="Counted from the tank numbers typed in Deliver, added to the number typed here" className="mr-1 font-bold text-brand">{r.counted} +</span>}
-                    <NumCell value={r.manualDelivered} onSave={(v) => save('delivered', v)} label={`${type} delivery ${r.date}`} />
-                  </td>
+                  <td className="px-3 py-2 font-bold text-brand">{r.delivered}</td>
                   <td className="px-3 py-2"><NumCell value={r.replace} onSave={(v) => save('replace', v)} label={`${type} replace ${r.date}`} /></td>
+                  <td className="px-3 py-2"><NumCell value={r.pullOut} onSave={(v) => save('pullOut', v)} label={`${type} pull out ${r.date}`} /></td>
                   <td className="px-3 py-2">{r.total}</td>
                   <td className="px-3 py-2"><NumCell value={r.manualReturned} onSave={(v) => save('returned', v)} label={`${type} return ${r.date}`} /></td>
-                  <td className="px-3 py-2"><NumCell value={r.pullOut} onSave={(v) => save('pullOut', v)} label={`${type} pull out ${r.date}`} /></td>
                   <td className={`px-3 py-2 text-base font-extrabold ${r.end < 0 ? 'text-alert' : ''}`}>{r.end}</td>
                 </tr>
               )
@@ -76,8 +71,8 @@ function TypeTable({ type, rows, setDaily }) {
           <tfoot>
             <tr className="bg-yellow-200 font-bold">
               <td className="px-3 py-3 text-left">Total</td><td />
-              <td className="px-3 py-3">{sum(rows, 'delivered')}</td><td className="px-3 py-3">{sum(rows, 'replace')}</td><td />
-              <td className="px-3 py-3">{sum(rows, 'returned')}</td><td className="px-3 py-3">{sum(rows, 'pullOut')}</td><td />
+              <td className="px-3 py-3">{sum(rows, 'delivered')}</td><td className="px-3 py-3">{sum(rows, 'replace')}</td><td className="px-3 py-3">{sum(rows, 'pullOut')}</td><td />
+              <td className="px-3 py-3">{sum(rows, 'returned')}</td><td />
             </tr>
           </tfoot>
         </table>
@@ -104,7 +99,7 @@ export function Daily({ data, setDaily }) {
         <button onClick={() => downloadInventoryPdf(data, from, to, filter)} disabled={!valid}
           className="rounded-xl bg-brand px-5 py-2.5 font-bold text-white disabled:opacity-40">Download record (PDF)</button>
       </div>
-      <p className="text-sm text-ink/60">Type the Return count each day. Delivery is counted from the tank numbers entered in Deliver, plus any delivery count typed here.</p>
+      <p className="text-sm text-ink/60">Delivery is counted from the tank numbers entered in Deliver. Replace adds to the total, Pull out subtracts from it, and Return is taken off the total to get the end balance.</p>
       {!valid ? <p className="rounded-2xl bg-white p-6 text-center text-ink/60">Choose a valid date range.</p>
         : types.map((t) => <TypeTable key={t} type={t} rows={inventory(data, t, from, to)} setDaily={setDaily} />)}
     </div>
