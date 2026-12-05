@@ -143,7 +143,7 @@ function Deliver({ data, store, pending }) {
 }
 
 function WardTag({ ward, ring, onClick }) {
-  const cls = `rounded-full px-2.5 py-0.5 text-xs font-bold ${ring ? 'ring-2 ring-ink' : 'ring-1 ring-black/15'}`
+  const cls = `rounded-full font-bold ${onClick ? 'grow px-3.5 py-1 text-center text-sm' : 'px-2.5 py-0.5 text-xs'} ${ring ? 'ring-2 ring-ink' : 'ring-1 ring-black/15'}`
   if (onClick) return <button type="button" onClick={onClick} style={wardStyle(ward)} className={cls}>{ward}</button>
   return <span style={wardStyle(ward)} className={cls}>{ward}</span>
 }
@@ -181,7 +181,7 @@ function Waiting({ pending, store, wards }) {
           </label>
           <button onClick={apply} disabled={!sel.size || !ward} className="col-span-2 rounded-xl bg-brand px-5 py-3 font-bold text-white disabled:opacity-40">Mark as consumed</button>
         </div>
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className="mt-3 flex flex-wrap gap-2">
           {WARD_CODES.map((w) => <WardTag key={w} ward={w} ring={ward === w} onClick={() => setF({ ...f, ward: w })} />)}
         </div>
       </section>
@@ -295,8 +295,8 @@ function Records({ records, store }) {
           </select>
         </label>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        <button type="button" onClick={() => setWard('')} className={`rounded-full bg-white px-2.5 py-0.5 text-xs font-bold ${ward ? 'ring-1 ring-black/15' : 'ring-2 ring-ink'}`}>All wards</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setWard('')} className={`grow rounded-full bg-white px-3.5 py-1 text-center text-sm font-bold ${ward ? 'ring-1 ring-black/15' : 'ring-2 ring-ink'}`}>All wards</button>
         {wardChips.map((w) => <WardTag key={w} ward={w} ring={ward === w} onClick={() => setWard(ward === w ? '' : w)} />)}
       </div>
       <p className="text-sm text-ink/60">{list.length} tanks{pages > 1 ? ` · page ${safePage} of ${pages}` : ''}</p>

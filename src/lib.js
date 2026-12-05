@@ -10,7 +10,7 @@ export const WARD_COLORS = {
   MSW: ['#dcebfc', '#0f2a4a'],
   VET: ['#d9f99d', '#2c4a08'],
   PVT: ['#c4b5fd', '#2e1a66'],
-  FPAT: ['#d3c8fe', '#2e1a66'],
+  FPAY: ['#d3c8fe', '#2e1a66'],
   MPAY: ['#e0d8fe', '#2e1a66'],
   PPAY: ['#eee9ff', '#2e1a66'],
   'ER ADM': ['#f59c9c', '#5a0f0f'],
@@ -20,6 +20,9 @@ export const WARD_COLORS = {
   LR: ['#fef9c3', '#4a3a05'],
   NICU: ['#f5a3cb', '#5a1038'],
   ICU: ['#d4a0a7', '#3d0a14'],
+  'HDU MAIN': ['#7fdccf', '#0a3a35'],
+  'GUGMA HDU': ['#d8b98f', '#43300f'],
+  'OPD LANOT': ['#efa8f2', '#4d0f52'],
 }
 export const WARD_CODES = Object.keys(WARD_COLORS)
 export const wardStyle = (w) => {
