@@ -132,7 +132,7 @@ function Deliver({ data, store, pending }) {
 }
 
 function WardTag({ ward, ring, onClick }) {
-  const cls = `rounded-full px-2.5 py-0.5 text-xs font-bold ${ring ? 'ring-2 ring-ink' : ''}`
+  const cls = `rounded-full px-2.5 py-0.5 text-xs font-bold ${ring ? 'ring-2 ring-ink' : 'ring-1 ring-black/15'}`
   if (onClick) return <button type="button" onClick={onClick} style={wardStyle(ward)} className={cls}>{ward}</button>
   return <span style={wardStyle(ward)} className={cls}>{ward}</span>
 }
@@ -268,7 +268,7 @@ function Records({ records, store }) {
       <p className="text-sm text-ink/60">{list.length} tanks{pages > 1 ? ` · page ${safePage} of ${pages}` : ''}</p>
       <div className="space-y-2 sm:hidden">
         {shown.map((r) => (
-          <div key={r.id} className={`rounded-2xl p-3 shadow-sm ${r.consumedDate ? 'bg-white' : 'border-l-4 border-l-gold bg-gold/20'}`}>
+          <div key={r.id} style={r.consumedDate && r.ward ? { background: wardStyle(r.ward).background } : undefined} className={`rounded-2xl p-3 shadow-sm ${r.consumedDate ? (r.ward ? '' : 'bg-white') : 'border-l-4 border-l-gold bg-gold/20'}`}>
             <div className="flex items-center justify-between gap-2"><span className="text-lg font-bold">{r.tankNo}</span><Status r={r} /></div>
             <p className="text-sm text-ink/70">{r.tankType} · delivered {niceDate(r.deliveredDate)}</p>
             {r.consumedDate && <p className="text-sm text-ink/70">Consumed {niceDate(r.consumedDate)} · <WardTag ward={r.ward} />{r.amount ? ` · ${peso(r.amount)}` : ''}</p>}
@@ -286,7 +286,7 @@ function Records({ records, store }) {
             <thead className="border-b border-ink/10 text-ink/60"><tr>{['Tank no.', 'Status', 'Type', 'Delivered', 'Consumed', 'Ward', 'Amount', 'Note', ''].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h}</th>)}</tr></thead>
             <tbody>
               {shown.map((r) => (
-                <tr key={r.id} className={`border-b border-ink/5 ${r.consumedDate ? '' : 'border-l-4 border-l-gold bg-gold/20'}`}>
+                <tr key={r.id} style={r.consumedDate && r.ward ? { background: wardStyle(r.ward).background } : undefined} className={`border-b border-ink/5 ${r.consumedDate ? '' : 'border-l-4 border-l-gold bg-gold/20'}`}>
                   <td className="px-4 py-3 font-bold">{r.tankNo}</td>
                   <td className="px-4 py-3"><Status r={r} /></td>
                   <td className="px-4 py-3">{r.tankType}</td>
