@@ -152,11 +152,11 @@ function Waiting({ pending, store, wards }) {
   const [sel, setSel] = useState(new Set())
   const [q, setQ] = useState('')
   const [f, setF] = useState({ date: todayISO(), ward: '' })
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const [order, setOrder] = useState('latest')
+  const dir = order === 'latest' ? -1 : 1
   const list = pending
-    .filter((r) => r.tankNo.includes(q.trim()) && (!from || r.deliveredDate >= from) && (!to || r.deliveredDate <= to))
-    .sort((a, b) => b.deliveredDate.localeCompare(a.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
+    .filter((r) => r.tankNo.includes(q.trim()))
+    .sort((a, b) => dir * a.deliveredDate.localeCompare(b.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
   const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const allOn = list.length > 0 && list.every((r) => sel.has(r.id))
   const ward = f.ward.trim().toUpperCase()
@@ -187,9 +187,11 @@ function Waiting({ pending, store, wards }) {
       </section>
       <div className="flex flex-wrap items-end gap-4">
         <label className="text-sm font-medium">Find a tank<input value={q} onChange={(e) => setQ(e.target.value.replace(/\D/g, ''))} className={field} /></label>
-        <label className="text-sm font-medium">Delivered from<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={field} /></label>
-        <label className="text-sm font-medium">To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={field} /></label>
-        {(from || to) && <button onClick={() => { setFrom(''); setTo('') }} className="rounded-xl border border-ink/20 bg-white px-4 py-2.5 font-semibold">Clear dates</button>}
+        <label className="text-sm font-medium">Sort by date
+          <select value={order} onChange={(e) => setOrder(e.target.value)} className={field}>
+            <option value="latest">Latest first</option><option value="earliest">Earliest first</option>
+          </select>
+        </label>
         <button onClick={() => setSel(allOn ? new Set() : new Set(list.map((r) => r.id)))} className="rounded-xl border border-ink/20 bg-white px-4 py-2.5 font-semibold">
           {allOn ? 'Clear selection' : `Select all shown (${list.length})`}
         </button>
@@ -261,18 +263,18 @@ function Records({ records, store }) {
   const [status, setStatus] = useState('consumed')
   const [type, setType] = useState('All')
   const [ward, setWard] = useState('')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const [order, setOrder] = useState('latest')
   const [page, setPage] = useState(1)
   const day = (r) => r.consumedDate || r.deliveredDate
+  const dir = order === 'latest' ? -1 : 1
   const wardChips = [...WARD_CODES, ...new Set(records.map((r) => r.ward).filter((w) => w && !WARD_CODES.includes(w)))]
   const list = records
-    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'All' || r.tankType === type) && (status === 'all' || (status === 'pending') === !r.consumedDate) && (!ward || r.ward === ward) && (!from || day(r) >= from) && (!to || day(r) <= to))
-    .sort((a, b) => day(b).localeCompare(day(a)) || b.deliveredDate.localeCompare(a.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
+    .filter((r) => r.tankNo.includes(q.trim()) && (type === 'All' || r.tankType === type) && (status === 'all' || (status === 'pending') === !r.consumedDate) && (!ward || r.ward === ward))
+    .sort((a, b) => dir * day(a).localeCompare(day(b)) || dir * a.deliveredDate.localeCompare(b.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
   const safePage = Math.min(page, pages)
   const shown = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
-  useEffect(() => { setPage(1) }, [q, status, type, ward, from, to])
+  useEffect(() => { setPage(1) }, [q, status, type, ward, order])
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-4">
@@ -287,9 +289,11 @@ function Records({ records, store }) {
             <option value="all">All tanks</option><option value="pending">Details missing only</option><option value="consumed">Consumed only</option>
           </select>
         </label>
-        <label className="text-sm font-medium">Date from<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={field} /></label>
-        <label className="text-sm font-medium">To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={field} /></label>
-        {(from || to) && <button onClick={() => { setFrom(''); setTo('') }} className="self-end rounded-xl border border-ink/20 bg-white px-4 py-2.5 font-semibold">Clear dates</button>}
+        <label className="text-sm font-medium">Sort by date
+          <select value={order} onChange={(e) => setOrder(e.target.value)} className={field}>
+            <option value="latest">Latest first</option><option value="earliest">Earliest first</option>
+          </select>
+        </label>
       </div>
       <div className="flex flex-wrap gap-1.5">
         <button type="button" onClick={() => setWard('')} className={`rounded-full bg-white px-2.5 py-0.5 text-xs font-bold ${ward ? 'ring-1 ring-black/15' : 'ring-2 ring-ink'}`}>All wards</button>
