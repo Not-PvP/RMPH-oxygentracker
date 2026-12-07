@@ -74,16 +74,12 @@ function Deliver({ data, store, pending }) {
 
   const add = (input = text) => {
     const { numbers, bad } = parseTanks(input, type)
-    const taken = new Set(pending.map((r) => r.tankNo)) // a tank that is still waiting cannot be delivered again
-    const added = []
-    let dup = 0
-    for (const n of numbers) {
-      if (taken.has(n)) dup++
-      else { taken.add(n); added.push({ id: crypto.randomUUID(), tankNo: n, tankType: type, deliveredDate: date, consumedDate: null, ward: null, amount: null, note: null }) }
-    }
+    const waiting = new Set(pending.map((r) => r.tankNo))
+    const added = numbers.map((n) => ({ id: crypto.randomUUID(), tankNo: n, tankType: type, deliveredDate: date, consumedDate: null, ward: null, amount: null, note: null }))
+    const again = [...new Set(numbers.filter((n) => waiting.has(n)))]
     if (added.length) store.addRecords(added)
     setFresh(new Set(added.map((r) => r.id)))
-    setMsg([dup && `${dup} skipped (already delivered, not yet consumed)`, bad.length && `Not valid: ${bad.join(', ')}`].filter(Boolean).join('. '))
+    setMsg([again.length && `Added again, still waiting from before: ${again.join(', ')}`, bad.length && `Not valid: ${bad.join(', ')}`].filter(Boolean).join('. '))
     setText('')
     box.current?.focus()
   }
