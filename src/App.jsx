@@ -174,6 +174,7 @@ function Waiting({ pending, held, store, wards }) {
   const [hNo, setHNo] = useState('')
   const [hType, setHType] = useState('MO2')
   const [hMsg, setHMsg] = useState('')
+  const [open, setOpen] = useState(false)
   const [sel, setSel] = useState(new Set())
   const [q, setQ] = useState('')
   const [f, setF] = useState({ date: todayISO(), ward: '' })
@@ -219,21 +220,6 @@ function Waiting({ pending, held, store, wards }) {
         <div className="mt-3 flex flex-wrap gap-2">
           {WARD_CODES.map((w) => <WardTag key={w} ward={w} ring={ward === w} onClick={() => setF({ ...f, ward: w })} />)}
         </div>
-      </section>
-      <section className="rounded-2xl bg-white p-4 shadow-sm">
-        <p className="text-sm font-bold sm:text-base">Consumed tank not in Waiting? Set it aside ({held.length})</p>
-        <p className="text-sm text-ink/60">Uses the date and ward chosen above. It is not counted in the inventory until you match it to the wrong receipt number.</p>
-        <div className="mt-2 flex flex-wrap items-end gap-3">
-          <label className="text-sm font-medium">Tank type
-            <select value={hType} onChange={(e) => setHType(e.target.value)} className={field}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select>
-          </label>
-          <label className="min-w-40 flex-1 text-sm font-medium">Actual tank number
-            <input inputMode="numeric" value={hNo} onChange={(e) => setHNo(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') setAside() }} className={field + ' w-full text-lg font-bold'} />
-          </label>
-          <button onClick={setAside} className="rounded-xl bg-brand px-5 py-2.5 font-bold text-white">Set aside</button>
-        </div>
-        {hMsg && <p className="mt-2 text-sm font-medium text-alert">{hMsg}</p>}
-        {held.length > 0 && <div className="mt-3 space-y-2">{held.map((h) => <HeldRow key={h.id} h={h} pending={pending} store={store} />)}</div>}
       </section>
       <div className="flex flex-wrap items-end gap-4">
         <label className="text-sm font-medium">Find a tank<input value={q} onChange={(e) => setQ(e.target.value.replace(/\D/g, ''))} className={field} /></label>
@@ -281,6 +267,37 @@ function Waiting({ pending, held, store, wards }) {
         )}
         {list.length > 300 && <p className="p-3 text-center text-sm text-ink/60">Showing the first 300 of {list.length}. Use “Find a tank” to narrow down. “Select all shown” selects all {list.length}.</p>}
       </div>
+      <button onClick={() => setOpen(true)} aria-label="Tank not in Waiting"
+        className="fixed bottom-20 right-4 z-30 flex size-14 items-center justify-center rounded-full bg-brand text-3xl font-bold text-white shadow-lg">
+        !{held.length > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-gold px-1.5 text-xs font-bold leading-5 text-ink">{held.length}</span>}
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink/40 p-3 sm:items-center" onClick={() => setOpen(false)}>
+          <section onClick={(e) => e.stopPropagation()} className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-extrabold">Tank not in Waiting</h2>
+              <button onClick={() => setOpen(false)} aria-label="Close" className="px-2 text-2xl font-bold text-ink/50">×</button>
+            </div>
+            <p className="mt-1 text-xs text-ink/60">Real tank number that is not in Waiting. Uses the date and ward chosen at the top, and is not counted in the inventory until matched to the wrong receipt number.</p>
+            <div className="mt-3 flex flex-wrap items-end gap-3">
+              <label className="text-sm font-medium">Type
+                <select value={hType} onChange={(e) => setHType(e.target.value)} className={field}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select>
+              </label>
+              <label className="min-w-40 flex-1 text-sm font-medium">Actual tank number
+                <input autoFocus inputMode="numeric" value={hNo} onChange={(e) => setHNo(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') setAside() }} className={field + ' w-full font-bold'} />
+              </label>
+              <button onClick={setAside} className="rounded-xl bg-brand px-5 py-2.5 font-bold text-white">Set aside</button>
+            </div>
+            {hMsg && <p className="mt-2 text-sm font-medium text-alert">{hMsg}</p>}
+            {held.length > 0 && (
+              <div className="mt-4 space-y-2">
+                <p className="text-sm font-bold">Set aside ({held.length})</p>
+                {held.map((h) => <HeldRow key={h.id} h={h} pending={pending} store={store} />)}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   )
 }
