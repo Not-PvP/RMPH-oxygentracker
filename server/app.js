@@ -2,9 +2,6 @@ import express from 'express'
 import { pool, migrate } from './db.js'
 import { passwordOk, makeToken, requireAuth, loginLimiter, noteLogin } from './auth.js'
 
-// The Express app itself: every /api route, nothing else.
-// server/index.js adds static file serving + app.listen for a normal server (Railway/Render/local).
-// api/[...path].js wraps this same app as a Vercel serverless function (Vercel serves dist/ on its own).
 
 const app = express()
 app.set('trust proxy', 1)
@@ -17,20 +14,15 @@ const count = (v) => (v === null || v === '' || v === undefined ? null : Number.
 
 const rowToRecord = (r) => ({
   id: r.id, tankNo: r.tank_no, tankType: r.tank_type, deliveredDate: r.delivered_date,
-  consumedDate: r.consumed_date, ward: r.ward, amount: r.amount, note: r.note,
+  consumedDate: r.consumed_date, ward: r.ward, amount: r.amount, note: r.note, unmatched: r.unmatched,
 })
 
-// Run the migration once per process (cold start), not on every request.
-// CREATE TABLE IF NOT EXISTS is idempotent, so this is safe to call lazily
-// instead of at module load time, which is what lets the same app.js work
-// both as a long-running server and as a serverless function.
 let migrated = null
 const ensureMigrated = () => (migrated ??= migrate())
 app.use(async (_req, res, next) => {
   try { await ensureMigrated(); next() } catch (e) { console.error(e); res.status(500).json({ error: 'Server error' }) }
 })
 
-// ---------- login ----------
 app.post('/api/login', loginLimiter, (req, res) => {
   const ok = passwordOk(req.body?.password ?? '')
   noteLogin(req.ip, ok)
@@ -40,7 +32,6 @@ app.post('/api/login', loginLimiter, (req, res) => {
 
 app.use('/api', requireAuth)
 
-// ---------- everything the app needs, in one call ----------
 app.get('/api/state', async (_req, res, next) => {
   try {
     const [rec, daily, abg, set] = await Promise.all([
@@ -59,7 +50,6 @@ app.get('/api/state', async (_req, res, next) => {
   } catch (e) { next(e) }
 })
 
-// ---------- tank records ----------
 app.post('/api/records', async (req, res, next) => {
   try {
     const list = req.body?.records
@@ -77,7 +67,6 @@ app.post('/api/records', async (req, res, next) => {
   } catch (e) { next(e) }
 })
 
-// Mark consumed / undo consumed: { ids: [...], patch: { consumedDate, ward, amount } }  (nulls clear)
 app.patch('/api/records', async (req, res, next) => {
   try {
     const { ids, patch } = req.body ?? {}
@@ -99,6 +88,36 @@ app.patch('/api/records', async (req, res, next) => {
   } catch (e) { next(e) }
 })
 
+app.post('/api/unmatched', async (req, res, next) => {
+  try {
+    const { id, tankNo, tankType, consumedDate, ward, amount } = req.body ?? {}
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !TYPES.includes(tankType) || !(tankType === 'Portable' ? /^\d{3,7}$/ : /^\d{4,7}$/).test(tankNo)
+      || !DATE.test(consumedDate || '') || !String(ward || '').trim() || !Number.isInteger(amount)) return bad(res, 'invalid record')
+    await pool.query(
+      `INSERT INTO records (id, tank_no, tank_type, delivered_date, consumed_date, ward, amount, unmatched)
+       VALUES ($1, $2, $3, $4, $4, $5, $6, true) ON CONFLICT (id) DO NOTHING`,
+      [id, tankNo, tankType, consumedDate, String(ward).trim().toUpperCase(), amount])
+    res.json({ ok: true })
+  } catch (e) { next(e) }
+})
+
+app.put('/api/unmatched', async (req, res, next) => {
+  const { id, recordId } = req.body ?? {}
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !/^[0-9a-f-]{36}$/i.test(recordId)) return bad(res, 'invalid ids')
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const h = (await client.query('SELECT * FROM records WHERE id = $1 AND unmatched FOR UPDATE', [id])).rows[0]
+    const t = (await client.query('SELECT * FROM records WHERE id = $1 AND NOT unmatched AND consumed_date IS NULL FOR UPDATE', [recordId])).rows[0]
+    if (!h || !t || h.tank_type !== t.tank_type) { await client.query('ROLLBACK'); return bad(res, 'These two tanks cannot be matched') }
+    const note = ['Receipt no. ' + t.tank_no, t.note].filter(Boolean).join(' · ').slice(0, 200)
+    await client.query('UPDATE records SET tank_no = $2, consumed_date = $3, ward = $4, amount = $5, note = $6 WHERE id = $1', [recordId, h.tank_no, h.consumed_date, h.ward, h.amount, note])
+    await client.query('DELETE FROM records WHERE id = $1', [id])
+    await client.query('COMMIT')
+    res.json({ ok: true })
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e) } finally { client.release() }
+})
+
 app.delete('/api/records', async (req, res, next) => {
   try {
     const id = String(req.query.id || '')
@@ -108,7 +127,6 @@ app.delete('/api/records', async (req, res, next) => {
   } catch (e) { next(e) }
 })
 
-// ---------- daily counts: { date, tankType, field: delivered|returned|replace|pullOut, value } ----------
 const DAILY_COL = { delivered: 'delivered', returned: 'returned', replace: 'replace_count', pullOut: 'pull_out' }
 app.put('/api/daily', async (req, res, next) => {
   try {
@@ -122,7 +140,6 @@ app.put('/api/daily', async (req, res, next) => {
   } catch (e) { next(e) }
 })
 
-// ---------- ABG: { date, field: delivered|consumed, value } ----------
 app.put('/api/abg', async (req, res, next) => {
   try {
     const { date, field, value } = req.body ?? {}
@@ -135,7 +152,6 @@ app.put('/api/abg', async (req, res, next) => {
   } catch (e) { next(e) }
 })
 
-// ---------- starting balances ----------
 app.put('/api/settings', async (req, res, next) => {
   try {
     const { date, MO2, Portable, ABG } = req.body ?? {}

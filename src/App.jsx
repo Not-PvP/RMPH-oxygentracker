@@ -5,8 +5,6 @@ import { Abg, Daily } from './Inventory'
 import { PRICES, TYPES, WARD_CODES, daysSince, niceDate, onHand, parseTanks, peso, todayISO, wardStyle } from './lib'
 import { NoteCell, Stat, field } from './ui'
 
-// A record = one delivery of one tank. It stays "pending" (consumedDate empty) until it is used.
-// { id, tankNo, tankType, deliveredDate, consumedDate|null, ward|null, amount|null, note|null }
 
 function useStore(onAuthFail) {
   const [data, setData] = useState(null)
@@ -14,7 +12,7 @@ function useStore(onAuthFail) {
   const busy = useRef(0)
 
   const load = useCallback(async () => {
-    if (busy.current) return // never overwrite a change that is still being saved
+    if (busy.current) return
     try { setData(await api.state()); setError('') }
     catch (e) { if (e.status === 401) onAuthFail(); else setError('Cannot reach the server. Check the internet connection.') }
   }, [onAuthFail])
@@ -27,7 +25,6 @@ function useStore(onAuthFail) {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible) }
   }, [load])
 
-  // Show the change straight away, save it in the background, reload the real data if saving fails
   const run = async (apply, request) => {
     setData((d) => apply(d)); busy.current++
     try { await request(); setError('') }
@@ -45,6 +42,15 @@ function useStore(onAuthFail) {
     updateRecords: (groups) => run(
       (d) => ({ ...d, records: d.records.map((r) => { const g = groups.find((x) => x.ids.includes(r.id)); return g ? { ...r, ...g.patch } : r }) }),
       async () => { for (const g of groups) await api.updateRecords(g.ids, g.patch) }),
+    addUnmatched: (rec) => run((d) => ({ ...d, records: [...d.records, rec] }), () => api.addUnmatched(rec)),
+    matchUnmatched: (held, target) => run(
+      (d) => ({
+        ...d,
+        records: d.records.filter((r) => r.id !== held.id).map((r) => r.id === target.id
+          ? { ...r, tankNo: held.tankNo, consumedDate: held.consumedDate, ward: held.ward, amount: held.amount, note: ['Receipt no. ' + target.tankNo, target.note].filter(Boolean).join(' · ').slice(0, 200) }
+          : r),
+      }),
+      () => api.matchUnmatched(held.id, target.id)),
     removeRecord: (id) => run((d) => ({ ...d, records: d.records.filter((r) => r.id !== id) }), () => api.removeRecord(id)),
     setDaily: (date, tankType, field, value) => run(
       (d) => ({ ...d, daily: upsert(d.daily, (x) => x.date === date && x.tankType === tankType, { date, tankType, [field]: value }) }),
@@ -68,9 +74,9 @@ function Deliver({ data, store, pending }) {
   const [type, setType] = useState('MO2')
   const [text, setText] = useState('')
   const [msg, setMsg] = useState('')
-  const [fresh, setFresh] = useState(new Set()) // tanks added by the last Enter, highlighted so you can see them land
+  const [fresh, setFresh] = useState(new Set())
   const box = useRef(null)
-  const delivered = records.filter((r) => r.deliveredDate === date).reverse() // newest first
+  const delivered = records.filter((r) => r.deliveredDate === date).reverse()
 
   const add = (input = text) => {
     const { numbers, bad } = parseTanks(input, type)
@@ -144,7 +150,30 @@ function WardTag({ ward, ring, onClick }) {
   return <span style={wardStyle(ward)} className={cls}>{ward}</span>
 }
 
-function Waiting({ pending, store, wards }) {
+function HeldRow({ h, pending, store }) {
+  const [wrong, setWrong] = useState('')
+  const options = pending.filter((r) => r.tankType === h.tankType).sort((a, b) => a.deliveredDate.localeCompare(b.deliveredDate))
+  const target = options.find((r) => r.tankNo === wrong)
+  return (
+    <div style={{ background: wardStyle(h.ward).background }} className="flex flex-wrap items-end gap-3 rounded-xl p-3">
+      <div className="min-w-32">
+        <p className="text-lg font-bold">{h.tankNo}</p>
+        <p className="text-xs text-ink/70">{h.tankType} · consumed {niceDate(h.consumedDate)} · {h.ward}</p>
+      </div>
+      <label className="min-w-40 flex-1 text-xs font-medium">Wrong number from the receipt
+        <input list={`wrong-${h.id}`} inputMode="numeric" value={wrong} onChange={(e) => setWrong(e.target.value.replace(/\D/g, ''))} className={field + ' w-full text-base'} />
+        <datalist id={`wrong-${h.id}`}>{options.map((r) => <option key={r.id} value={r.tankNo} />)}</datalist>
+      </label>
+      <button onClick={() => store.matchUnmatched(h, target)} disabled={!target} className="rounded-xl bg-brand px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40">Replace in waiting</button>
+      <button onClick={() => store.removeRecord(h.id)} className="text-sm font-semibold text-alert underline">Remove</button>
+    </div>
+  )
+}
+
+function Waiting({ pending, held, store, wards }) {
+  const [hNo, setHNo] = useState('')
+  const [hType, setHType] = useState('MO2')
+  const [hMsg, setHMsg] = useState('')
   const [sel, setSel] = useState(new Set())
   const [q, setQ] = useState('')
   const [f, setF] = useState({ date: todayISO(), ward: '' })
@@ -165,6 +194,16 @@ function Waiting({ pending, store, wards }) {
     store.updateRecords(groups)
     setSel(new Set())
   }
+  const setAside = () => {
+    const { numbers, bad } = parseTanks(hNo, hType)
+    if (!ward) return setHMsg('Choose a ward above first.')
+    if (bad.length || numbers.length !== 1) return setHMsg('Enter one valid tank number.')
+    const no = numbers[0]
+    if (pending.some((r) => r.tankNo === no && r.tankType === hType)) return setHMsg(`${no} is already in Waiting. Select it there instead.`)
+    if (held.some((r) => r.tankNo === no && r.tankType === hType)) return setHMsg(`${no} is already set aside.`)
+    store.addUnmatched({ id: crypto.randomUUID(), tankNo: no, tankType: hType, deliveredDate: f.date, consumedDate: f.date, ward, amount: PRICES[hType], note: null, unmatched: true })
+    setHNo(''); setHMsg('')
+  }
   return (
     <div className="space-y-4">
       <section className="sticky top-0 z-10 rounded-2xl bg-white p-4 shadow-md">
@@ -180,6 +219,21 @@ function Waiting({ pending, store, wards }) {
         <div className="mt-3 flex flex-wrap gap-2">
           {WARD_CODES.map((w) => <WardTag key={w} ward={w} ring={ward === w} onClick={() => setF({ ...f, ward: w })} />)}
         </div>
+      </section>
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <p className="text-sm font-bold sm:text-base">Consumed tank not in Waiting? Set it aside ({held.length})</p>
+        <p className="text-sm text-ink/60">Uses the date and ward chosen above. It is not counted in the inventory until you match it to the wrong receipt number.</p>
+        <div className="mt-2 flex flex-wrap items-end gap-3">
+          <label className="text-sm font-medium">Tank type
+            <select value={hType} onChange={(e) => setHType(e.target.value)} className={field}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select>
+          </label>
+          <label className="min-w-40 flex-1 text-sm font-medium">Actual tank number
+            <input inputMode="numeric" value={hNo} onChange={(e) => setHNo(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') setAside() }} className={field + ' w-full text-lg font-bold'} />
+          </label>
+          <button onClick={setAside} className="rounded-xl bg-brand px-5 py-2.5 font-bold text-white">Set aside</button>
+        </div>
+        {hMsg && <p className="mt-2 text-sm font-medium text-alert">{hMsg}</p>}
+        {held.length > 0 && <div className="mt-3 space-y-2">{held.map((h) => <HeldRow key={h.id} h={h} pending={pending} store={store} />)}</div>}
       </section>
       <div className="flex flex-wrap items-end gap-4">
         <label className="text-sm font-medium">Find a tank<input value={q} onChange={(e) => setQ(e.target.value.replace(/\D/g, ''))} className={field} /></label>
@@ -236,7 +290,6 @@ const PAGE_SIZE = 200
 function Pagination({ page, setPage, total, pageSize }) {
   const pages = Math.max(1, Math.ceil(total / pageSize))
   if (pages <= 1) return null
-  // Show first, last, current ± 2, and collapse the rest into "…"
   const nums = []
   for (let i = 1; i <= pages; i++) {
     if (i === 1 || i === pages || Math.abs(i - page) <= 2) nums.push(i)
@@ -353,12 +406,14 @@ function Tracker({ onLogout }) {
   }
   useLayoutEffect(() => { window.scrollTo(0, scrolls.current[tab] || 0) }, [tab])
   const { data } = store
-  const pending = useMemo(() => (data ? data.records.filter((r) => !r.consumedDate) : []), [data])
+  const view = useMemo(() => (data ? { ...data, records: data.records.filter((r) => !r.unmatched) } : null), [data])
+  const held = useMemo(() => (data ? data.records.filter((r) => r.unmatched) : []), [data])
+  const pending = useMemo(() => (view ? view.records.filter((r) => !r.consumedDate) : []), [view])
   const wards = useMemo(() => {
     const seen = new Set(WARD_CODES)
-    if (data) for (const r of data.records) if (r.ward) seen.add(r.ward)
+    if (view) for (const r of view.records) if (r.ward) seen.add(r.ward)
     return [...seen]
-  }, [data])
+  }, [view])
 
   return (
     <div className="mx-auto min-h-screen max-w-5xl px-4 pb-28 pt-4">
@@ -377,11 +432,11 @@ function Tracker({ onLogout }) {
       )}
       {!data ? <p className="p-6 text-center text-ink/60">Loading…</p> : (
         <>
-          {seen.has('deliver') && <div hidden={tab !== 'deliver'}><Deliver data={data} store={store} pending={pending} /></div>}
-          {seen.has('waiting') && <div hidden={tab !== 'waiting'}><Waiting pending={pending} store={store} wards={wards} /></div>}
-          {seen.has('records') && <div hidden={tab !== 'records'}><Records records={data.records} store={store} /></div>}
-          {seen.has('daily') && <div hidden={tab !== 'daily'}><Daily data={data} setDaily={store.setDaily} /></div>}
-          {seen.has('abg') && <div hidden={tab !== 'abg'}><Abg data={data} setAbg={store.setAbg} /></div>}
+          {seen.has('deliver') && <div hidden={tab !== 'deliver'}><Deliver data={view} store={store} pending={pending} /></div>}
+          {seen.has('waiting') && <div hidden={tab !== 'waiting'}><Waiting pending={pending} held={held} store={store} wards={wards} /></div>}
+          {seen.has('records') && <div hidden={tab !== 'records'}><Records records={view.records} store={store} /></div>}
+          {seen.has('daily') && <div hidden={tab !== 'daily'}><Daily data={view} setDaily={store.setDaily} /></div>}
+          {seen.has('abg') && <div hidden={tab !== 'abg'}><Abg data={view} setAbg={store.setAbg} /></div>}
         </>
       )}
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-ink/10 bg-white pb-[env(safe-area-inset-bottom)]">

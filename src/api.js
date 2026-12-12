@@ -22,5 +22,7 @@ export const api = {
   removeRecord: (id) => call('DELETE', `/api/records?id=${id}`),
   putDaily: (body) => call('PUT', '/api/daily', body),
   putAbg: (body) => call('PUT', '/api/abg', body),
+  addUnmatched: (record) => call('POST', '/api/unmatched', record),
+  matchUnmatched: (id, recordId) => call('PUT', '/api/unmatched', { id, recordId }),
   putSettings: (body) => call('PUT', '/api/settings', body),
-}
+}

@@ -19,6 +19,7 @@ export async function migrate() {
       note          text,
       created_at    timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE records ADD COLUMN IF NOT EXISTS unmatched boolean NOT NULL DEFAULT false;
     CREATE INDEX IF NOT EXISTS records_delivered_idx ON records (delivered_date);
     CREATE INDEX IF NOT EXISTS records_consumed_idx ON records (consumed_date);
     CREATE INDEX IF NOT EXISTS records_tank_idx ON records (tank_no);
