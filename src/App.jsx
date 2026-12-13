@@ -75,8 +75,10 @@ function Deliver({ data, store, pending }) {
   const [text, setText] = useState('')
   const [msg, setMsg] = useState('')
   const [fresh, setFresh] = useState(new Set())
+  const [q, setQ] = useState('')
   const box = useRef(null)
   const delivered = records.filter((r) => r.deliveredDate === date).reverse()
+  const hits = q ? records.filter((r) => r.tankNo.includes(q)).sort((a, b) => b.deliveredDate.localeCompare(a.deliveredDate)).slice(0, 50) : []
 
   const add = (input = text) => {
     const { numbers, bad } = parseTanks(input, type)
@@ -118,8 +120,28 @@ function Deliver({ data, store, pending }) {
         {msg && <p className="mt-3 text-sm font-medium text-alert">{msg}</p>}
       </section>
       <section className="rounded-2xl bg-white p-4 shadow-sm">
-        <h2 className="text-lg font-bold">Delivered on {niceDate(date)} ({delivered.length})</h2>
-        <div className="mt-3 grid grid-cols-2 gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 className="text-lg font-bold">{q ? `Search results (${hits.length})` : `Delivered on ${niceDate(date)} (${delivered.length})`}</h2>
+          <label className="text-sm font-medium">Find a tank
+            <input inputMode="numeric" value={q} onChange={(e) => setQ(e.target.value.replace(/\D/g, ''))} className={field} />
+          </label>
+        </div>
+        {q && (
+          <div className="mt-3 space-y-2">
+            {!hits.length && <p className="text-ink/60">No tank found with that number.</p>}
+            {hits.map((r) => (
+              <div key={r.id} className="flex items-center gap-3 rounded-xl border border-ink/10 px-3 py-2">
+                <p className="w-24 text-lg font-bold">{r.tankNo}</p>
+                <p className="flex-1 text-sm text-ink/70">
+                  {r.tankType} · delivered {niceDate(r.deliveredDate)} · <b className="text-ink">{r.consumedDate ? `consumed ${niceDate(r.consumedDate)}, ${r.ward}` : 'waiting'}</b>
+                  {r.note && <span> · {r.note}</span>}
+                </p>
+                <button aria-label={`Remove ${r.tankNo}`} onClick={() => store.removeRecord(r.id)} className="rounded px-2 text-xl text-ink/50 hover:bg-alert/10 hover:text-alert">×</button>
+              </div>
+            ))}
+          </div>
+        )}
+        {!q && <div className="mt-3 grid grid-cols-2 gap-4">
         {TYPES.map((t) => {
           const list = delivered.filter((r) => r.tankType === t)
           return (
@@ -138,7 +160,7 @@ function Deliver({ data, store, pending }) {
             </div>
           )
         })}
-        </div>
+        </div>}
       </section>
     </div>
   )
