@@ -9,7 +9,6 @@ export function Stat({ label, value, tone = 'text-ink' }) {
   )
 }
 
-// Number typed straight into a table cell; saves when you leave the cell or press Enter. Empty clears it.
 export function NumCell({ value, onSave, label, full = false }) {
   return (
     <input type="number" min="0" inputMode="numeric" aria-label={label} defaultValue={value ?? ''} key={String(value)}

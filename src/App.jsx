@@ -5,7 +5,6 @@ import { Abg, Daily } from './Inventory'
 import { PRICES, TYPES, WARD_CODES, daysSince, niceDate, onHand, parseTanks, peso, todayISO, wardStyle } from './lib'
 import { NoteCell, Stat, field } from './ui'
 
-
 function useStore(onAuthFail) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')

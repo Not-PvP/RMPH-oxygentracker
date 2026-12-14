@@ -1,7 +1,9 @@
 import crypto from 'node:crypto'
 
-const PASSWORD = process.env.APP_PASSWORD || 'cpu2023'
+const PASSWORD = process.env.APP_PASSWORD
 const SECRET = process.env.TOKEN_SECRET || crypto.randomBytes(32).toString('hex')
+
+if (!PASSWORD) { console.error('APP_PASSWORD is not set'); process.exit(1) }
 const TOKEN_HOURS = 12
 
 const digest = (s) => crypto.createHash('sha256').update(String(s)).digest()

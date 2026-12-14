@@ -2,7 +2,6 @@ import express from 'express'
 import { pool, migrate } from './db.js'
 import { passwordOk, makeToken, requireAuth, loginLimiter, noteLogin } from './auth.js'
 
-
 const app = express()
 app.set('trust proxy', 1)
 app.use(express.json({ limit: '1mb' }))
