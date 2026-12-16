@@ -198,11 +198,12 @@ function Waiting({ pending, held, store, wards }) {
   const [open, setOpen] = useState(false)
   const [sel, setSel] = useState(new Set())
   const [q, setQ] = useState('')
+  const [dq, setDq] = useState('')
   const [f, setF] = useState({ date: todayISO(), ward: '' })
   const [order, setOrder] = useState('latest')
   const dir = order === 'latest' ? -1 : 1
   const list = pending
-    .filter((r) => r.tankNo.includes(q.trim()))
+    .filter((r) => r.tankNo.includes(q.trim()) && (!dq || r.deliveredDate === dq))
     .sort((a, b) => dir * a.deliveredDate.localeCompare(b.deliveredDate) || a.tankNo.localeCompare(b.tankNo))
   const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const allOn = list.length > 0 && list.every((r) => sel.has(r.id))
@@ -244,6 +245,12 @@ function Waiting({ pending, held, store, wards }) {
       </section>
       <div className="flex flex-wrap items-end gap-4">
         <label className="text-sm font-medium">Find a tank<input value={q} onChange={(e) => setQ(e.target.value.replace(/\D/g, ''))} className={field} /></label>
+        <label className="text-sm font-medium">Delivered on
+          <span className="flex items-center gap-2">
+            <input type="date" value={dq} onChange={(e) => setDq(e.target.value)} className={field} />
+            {dq && <button onClick={() => setDq('')} className="mt-1 rounded-xl border border-ink/20 bg-white px-3 py-2 font-semibold">Clear</button>}
+          </span>
+        </label>
         <label className="text-sm font-medium">Sort by date
           <select value={order} onChange={(e) => setOrder(e.target.value)} className={field}>
             <option value="latest">Latest first</option><option value="earliest">Earliest first</option>
